@@ -13,9 +13,9 @@ local player = Players.LocalPlayer
 local WHITE = Color3.new(1, 1, 1)
 local BLACK = Color3.fromRGB(18, 18, 22)
 
-local FLY_SPEED = 30             -- скорость полёта (studs/s)
-local UNDER_MAP_OFFSET = 7       -- смещение под карту/монету во время полёта
-local COIN_PAUSE = 0.15          -- короткая пауза после подбора
+local FLY_SPEED = 40             -- скорость полёта (studs/s)
+local UNDER_MAP_OFFSET = 14      -- глубина полёта под картой относительно монеты
+local COIN_PAUSE = 0.12          -- короткая пауза после подбора
 local MAX_FLY_TIME = 8.0         -- лимит на полёт к одной монете
 
 local function img(id)
@@ -433,7 +433,7 @@ local function cleanupFlight(root, hum, oldPlatformStand)
 	noclipActive = false
 end
 
--- Полёт под картой (30 studs/s) с мгновенным переключением, если монета пропала
+-- Полёт строго под картой (40 studs/s) с мягким добором к монете в конце
 local function flyToCoinUnderMap(char, root, hum, coin)
 	if not isCoinAlive(coin) then
 		markCoinTouched(coin)
@@ -448,14 +448,14 @@ local function flyToCoinUnderMap(char, root, hum, coin)
 
 	local bv = Instance.new("BodyVelocity")
 	bv.Name = "SigmaFlyVelocity"
-	bv.MaxForce = Vector3.new(1e5, 1e5, 1e5)
+	bv.MaxForce = Vector3.new(1e6, 1e6, 1e6)
 	bv.Velocity = Vector3.zero
 	bv.Parent = root
 
 	local bg = Instance.new("BodyGyro")
 	bg.Name = "SigmaFlyGyro"
-	bg.MaxTorque = Vector3.new(1e5, 1e5, 1e5)
-	bg.P = 3000
+	bg.MaxTorque = Vector3.new(1e6, 1e6, 1e6)
+	bg.P = 4000
 	bg.Parent = root
 
 	local collected = false
@@ -470,22 +470,37 @@ local function flyToCoinUnderMap(char, root, hum, coin)
 		end
 
 		local coinPos = coin.Position
-		local horizDist = (Vector3.new(coinPos.X, 0, coinPos.Z) - Vector3.new(root.Position.X, 0, root.Position.Z)).Magnitude
-		-- Идём под картой, а рядом с монетой поднимаемся к ней для касания
-		local targetPos = horizDist > 5.5
-			and Vector3.new(coinPos.X, coinPos.Y - UNDER_MAP_OFFSET, coinPos.Z)
-			or coinPos
+		local rootPos = root.Position
+		local horizDelta = Vector3.new(coinPos.X - rootPos.X, 0, coinPos.Z - rootPos.Z)
+		local horizDist = horizDelta.Magnitude
+		local underY = coinPos.Y - UNDER_MAP_OFFSET
 
-		local delta = targetPos - root.Position
-		local dist = delta.Magnitude
-		if (root.Position - coinPos).Magnitude <= 3.6 then
+		-- Сначала уходим под карту, затем идём под ней и поднимаемся к монете только вплотную
+		local targetPos
+		if horizDist > 4.5 then
+			targetPos = Vector3.new(coinPos.X, underY, coinPos.Z)
+		else
+			targetPos = coinPos
+		end
+
+		local delta = targetPos - rootPos
+		if delta.Magnitude > 0.05 then
+			bv.Velocity = delta.Unit * FLY_SPEED
+		else
+			bv.Velocity = Vector3.zero
+		end
+		bg.CFrame = CFrame.lookAt(rootPos, coinPos)
+
+		-- Если застряли над полом (например, сервер ресетит Y), слегка подтягиваем в noclip-режиме
+		if horizDist > 4.5 and rootPos.Y > coinPos.Y - 2 then
+			root.AssemblyLinearVelocity = Vector3.new(bv.Velocity.X, -FLY_SPEED, bv.Velocity.Z)
+		end
+
+		if (root.Position - coinPos).Magnitude <= 3.8 then
 			collected = true
 			break
 		end
 
-		local dir = delta.Unit
-		bv.Velocity = dir * FLY_SPEED
-		bg.CFrame = CFrame.lookAt(root.Position, coinPos)
 		RunService.Heartbeat:Wait()
 	end
 
@@ -505,14 +520,14 @@ local function flyToPositionUnderMap(char, root, hum, targetPos)
 
 	local bv = Instance.new("BodyVelocity")
 	bv.Name = "SigmaFlyVelocity"
-	bv.MaxForce = Vector3.new(1e5, 1e5, 1e5)
+	bv.MaxForce = Vector3.new(1e6, 1e6, 1e6)
 	bv.Velocity = Vector3.zero
 	bv.Parent = root
 
 	local bg = Instance.new("BodyGyro")
 	bg.Name = "SigmaFlyGyro"
-	bg.MaxTorque = Vector3.new(1e5, 1e5, 1e5)
-	bg.P = 3000
+	bg.MaxTorque = Vector3.new(1e6, 1e6, 1e6)
+	bg.P = 4000
 	bg.Parent = root
 
 	local goal = Vector3.new(targetPos.X, targetPos.Y - UNDER_MAP_OFFSET, targetPos.Z)
