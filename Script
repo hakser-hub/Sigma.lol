@@ -1,384 +1,382 @@
 --[[
- RED HUB V2 | BLACK GLASS
- Тестовый UI-хаб на WindUI (с защитой от падений при загрузке)
+    RED HUB (BETA) - Murder Mystery 2
+    Clean WindUI Version with Custom Toggle & Background
 ]]
 
-local Players = game:GetService("Players")
-local RunService = game:GetService("RunService")
-local SoundService = game:GetService("SoundService")
-local Lighting = game:GetService("Lighting")
-
-local LocalPlayer = Players.LocalPlayer
-
 if _G.RedHubCleanup then
+	_G.__RedHubReloading = true
 	pcall(_G.RedHubCleanup)
+	_G.__RedHubReloading = nil
 end
 
-local alive = true
-local connections = {}
-local originalLighting = {
-	Brightness = Lighting.Brightness,
-	GlobalShadows = Lighting.GlobalShadows,
-}
-local defaultGravity = workspace.Gravity
-
-_G.RedHubCleanup = function()
-	alive = false
-
-	for _, connection in ipairs(connections) do
-		pcall(function() connection:Disconnect() end)
-	end
-	table.clear(connections)
-
-	local sound = SoundService:FindFirstChild("RedHubMusic")
-	if sound then
-		pcall(function() sound:Stop() end)
-		sound:Destroy()
-	end
-
-	Lighting.Brightness = originalLighting.Brightness
-	Lighting.GlobalShadows = originalLighting.GlobalShadows
-	workspace.Gravity = defaultGravity
-end
-
--- Загрузка WindUI (с резервной ссылкой)
-local function fetchWindUI()
-	local urls = {
-		"https://github.com/Footagesus/WindUI/releases/latest/download/main.lua",
-		"https://raw.githubusercontent.com/Footagesus/WindUI/main/dist/main.lua",
-	}
-
-	for _, url in ipairs(urls) do
-		local ok, source = pcall(function()
-			return game:HttpGet(url)
-		end)
-		if ok and type(source) == "string" and #source > 100 then
-			local compiled, loader = pcall(loadstring, source)
-			if compiled and type(loader) == "function" then
-				local loaded, ui = pcall(loader)
-				if loaded and ui then
-					return ui
-				end
-			end
+-- Clear previous GUI instances safely
+pcall(function()
+	local CoreGui_ = game:GetService("CoreGui")
+	for _, child in ipairs(CoreGui_:GetChildren()) do
+		if child.Name == "RedHubESP" or child.Name:match("^RedHub.+Button$") or child.Name == "RedHubExecutorWarning" then
+			child:Destroy()
 		end
 	end
-	return nil
-end
-
-local WindUI = fetchWindUI()
-if not WindUI then
-	warn("RED HUB: не удалось загрузить WindUI (проверь HttpGet / интернет / F9)")
-	return
-end
-
--- Тема Black Glass с видимым фоном
-pcall(function()
-	WindUI:AddTheme({
-		Name = "RedHubBlackGlass",
-		Background = Color3.fromRGB(10, 10, 10),
-		Accent = Color3.fromRGB(35, 35, 35),
-		Dialog = Color3.fromRGB(8, 8, 8),
-		Outline = Color3.fromRGB(55, 55, 55),
-		Text = Color3.fromRGB(255, 255, 255),
-		Placeholder = Color3.fromRGB(155, 155, 155),
-		Icon = Color3.fromRGB(255, 255, 255),
-		Button = Color3.fromRGB(22, 22, 22),
-		Toggle = Color3.fromRGB(38, 38, 38),
-		Slider = Color3.fromRGB(38, 38, 38),
-		Checkbox = Color3.fromRGB(38, 38, 38),
-		Primary = Color3.fromRGB(20, 20, 20),
-		PanelBackground = Color3.fromRGB(9, 9, 9),
-		PanelBackgroundTransparency = 0.08,
-		LabelBackground = Color3.fromRGB(14, 14, 14),
-		LabelBackgroundTransparency = 0.12,
-		ElementBackground = Color3.fromRGB(20, 20, 20),
-		ElementBackgroundTransparency = 0.18,
-	})
-	WindUI:SetTheme("RedHubBlackGlass")
 end)
 
+pcall(function()
+	local hui = gethui and gethui() or game:GetService("CoreGui")
+	for _, child in ipairs(hui:GetChildren()) do
+		if child.Name == "WindUI" or child.Name:match("^WindUI/") or child.Name == "RedHubCard" then
+			child:Destroy()
+		end
+	end
+end)
+
+-- Load WindUI Library
+local WindUI
+do
+	local response = nil
+	local function makeFolderSafe(path)
+		if makefolder and isfolder and not isfolder(path) then
+			pcall(makefolder, path)
+		end
+	end
+
+	if isfile and readfile and isfile("RedHubV1/windui.lua") then
+		local ok, result = pcall(readfile, "RedHubV1/windui.lua")
+		if ok and type(result) == "string" and #result > 100000 then
+			response = result
+		end
+	end
+
+	response = response or game:HttpGet("https://github.com/Footagesus/WindUI/releases/latest/download/main.lua")
+	local chunk = loadstring(response)
+
+	if writefile then
+		pcall(function()
+			makeFolderSafe("RedHubV1")
+			writefile("RedHubV1/windui.lua", response)
+		end)
+	end
+
+	WindUI = chunk()
+end
+
+-- Custom Theme Setup
+WindUI:AddTheme({
+	Name = "RedHubTheme",
+	Background = WindUI:Gradient({
+		["0"] = { Color = Color3.fromHex("#150e0e"), Transparency = 0.12 },
+		["100"] = { Color = Color3.fromHex("#100a0a"), Transparency = 0.12 },
+	}, { Rotation = 90 }),
+	Accent = WindUI:Gradient({
+		["0"] = { Color = Color3.fromHex("#2b0d0d"), Transparency = 0 },
+		["100"] = { Color = Color3.fromHex("#6b1e1e"), Transparency = 0 },
+	}, { Rotation = 90 }),
+	Dialog = Color3.fromHex("#1a1010"),
+	Outline = Color3.fromHex("#c52222"),
+	Text = Color3.fromHex("#ffffff"),
+	Placeholder = Color3.fromHex("#ae8f8f"),
+	Button = Color3.fromHex("#7a1f1f"),
+	Icon = Color3.fromHex("#ef4444"),
+	Toggle = Color3.fromHex("#ef4444"),
+	Slider = Color3.fromHex("#ef4444"),
+	Checkbox = Color3.fromHex("#ef4444"),
+	Primary = Color3.fromHex("#ef4444"),
+	PanelBackground = Color3.fromHex("#ef4444"),
+	PanelBackgroundTransparency = 0.94,
+	LabelBackground = Color3.fromHex("#2e0505"),
+	LabelBackgroundTransparency = 0.8,
+	ElementBackground = Color3.fromHex("#211313"),
+	ElementBackgroundTransparency = 0.3,
+})
+
+WindUI:SetTheme("RedHubTheme")
+
+-- Create Main Window with your Background Image ID[span_0](start_span)[span_0](end_span)
 local Window = WindUI:CreateWindow({
-	Title = "RED HUB",
-	Icon = "", -- При необходимости подставь рабочий rbxassetid://
-	Author = "V2 • Black Glass",
-	Folder = "RedHub",
-	Background = Color3.fromRGB(10, 10, 10),
-	Size = UDim2.fromOffset(650, 420),
+	Title = "Red Hub (BETA)",
+	Icon = "rbxassetid://106900682892592",
+	Author = "Murder Mystery 2",
+	Folder = "RedHubV1",
+	Background = "rbxassetid://99941566514934", -- Your requested background ID[span_1](start_span)[span_1](end_span)
+	Size = UDim2.fromOffset(800, 500),
 	MinSize = Vector2.new(320, 240),
 	MaxSize = Vector2.new(850, 560),
-	HideSearchBar = true,
-	Transparent = false,
-	Theme = "RedHubBlackGlass",
+	HideSearchBar = false,
+	Transparent = true,
+	Theme = "RedHubTheme",
 	Resizable = true,
-	Acrylic = true,
-	ShadowTransparency = 0.6,
-	Radius = 12,
-	Topbar = {
-		Height = 45,
-		ButtonsType = "Default",
-	},
-	User = {
-		Enabled = false,
-		Anonymous = true,
-	},
+	Acrylic = false,
+	ShadowTransparency = 0.3,
+	Radius = 18,
+	Topbar = { Height = 56, ButtonsType = "Default" },
+	User = { Enabled = false, Anonymous = false }
 })
 
-local Tabs = {}
-local tabNames = { "Combat", "ESP", "Visuals", "Troll", "Player", "Music" }
-
-for _, name in ipairs(tabNames) do
-	Tabs[name] = Window:Tab({
-		Title = name,
-		Icon = "",
-	})
-end
-
-local function addSection(tab, title)
-	tab:Section({ Title = title })
-end
-
-local function addToggle(tab, title, default, callback)
-	tab:Toggle({
-		Title = title,
-		Value = default or false,
-		Callback = callback or function(value)
-			print("[RED HUB UI]", title, value)
-		end,
-	})
-end
-
-local function addSlider(tab, title, min, max, default, step, callback)
-	tab:Slider({
-		Title = title,
-		Step = step or 1,
-		Value = { Min = min, Max = max, Default = default },
-		Callback = callback or function(value)
-			print("[RED HUB UI]", title, value)
-		end,
-	})
-end
-
-local function addButton(tab, title, callback)
-	tab:Button({
-		Title = title,
-		Callback = callback or function()
-			print("[RED HUB UI]", title, "selected")
-		end,
-	})
-end
-
--- COMBAT (UI-заглушки)
-addSection(Tabs.Combat, "Aim Settings")
-addToggle(Tabs.Combat, "Aim Bot", false)
-Tabs.Combat:Dropdown({
-	Title = "Aim Bot Type",
-	Values = { "Head", "Torso", "Random" },
-	Value = "Head",
-	Callback = function(value)
-		print("Selected target type:", value)
-	end,
+-- Setup Floating Open Button
+Window:EditOpenButton({
+	Title = "Red Hub",
+	Icon = "rbxassetid://106900682892592",
+	CornerRadius = UDim.new(1, 0),
+	StrokeThickness = 2,
+	Color = ColorSequence.new(Color3.fromHex("#531414"), Color3.fromHex("#ef4444")),
+	OnlyMobile = false,
+	Enabled = true,
+	Draggable = true,
 })
-addToggle(Tabs.Combat, "FOV", true)
-addToggle(Tabs.Combat, "FOV Circle", false)
-addToggle(Tabs.Combat, "Wall Check", false)
-
-addSection(Tabs.Combat, "Character Preview")
-Tabs.Combat:Paragraph({
-	Title = "3D Avatar",
-	Desc = "Preview placeholder — not connected.",
-})
-
--- ESP (UI-заглушки)
-addSection(Tabs.ESP, "ESP Settings")
-addToggle(Tabs.ESP, "2D Box ESP", false)
-addToggle(Tabs.ESP, "Player Tracers", false)
-addToggle(Tabs.ESP, "Player Names", false)
-addToggle(Tabs.ESP, "Player Distance", false)
-addToggle(Tabs.ESP, "Black and White Style", true)
-
--- VISUALS
-addSection(Tabs.Visuals, "Visual Settings")
-addToggle(Tabs.Visuals, "Visual Shader", false, function(value)
-	Lighting.GlobalShadows = not value
-end)
-addToggle(Tabs.Visuals, "FPS Boost", false, function(value)
-	Lighting.GlobalShadows = not value
-	Lighting.Brightness = value and 2 or originalLighting.Brightness
-end)
-addToggle(Tabs.Visuals, "4:3 Stretch UI Preview", false, function(value)
-	print("4:3 preview:", value and "ON" or "OFF")
-end)
-addSlider(Tabs.Visuals, "Camera FOV", 40, 120, 70, 5, function(value)
-	local camera = workspace.CurrentCamera
-	if camera then
-		camera.FieldOfView = value
-	end
-end)
-Tabs.Visuals:Dropdown({
-	Title = "Shader Preset",
-	Values = { "Default", "Shader 1", "Shader 2", "Shader 3" },
-	Value = "Default",
-	Callback = function(value)
-		print("Shader preset selected:", value)
-	end,
-})
-
--- PLAYER
-addSection(Tabs.Player, "Movement Settings")
-
-local function getHumanoid()
-	local character = LocalPlayer.Character
-	return character and character:FindFirstChildOfClass("Humanoid")
-end
-
-addSlider(Tabs.Player, "Walk Speed", 0, 100, 16, 1, function(value)
-	local humanoid = getHumanoid()
-	if humanoid then humanoid.WalkSpeed = value end
-end)
-addToggle(Tabs.Player, "Infinite Jump", false, function(value)
-	print("Infinite Jump toggle:", value, "(preview only)")
-end)
-addSlider(Tabs.Player, "Jump Power", 0, 150, 50, 5, function(value)
-	local humanoid = getHumanoid()
-	if humanoid then
-		humanoid.UseJumpPower = true
-		humanoid.JumpPower = value
-	end
-end)
-addSlider(Tabs.Player, "Gravity", 0, 300, defaultGravity, 10, function(value)
-	workspace.Gravity = value
-end)
-addButton(Tabs.Player, "Reset Movement", function()
-	local humanoid = getHumanoid()
-	if humanoid then
-		humanoid.WalkSpeed = 16
-		humanoid.UseJumpPower = true
-		humanoid.JumpPower = 50
-	end
-	workspace.Gravity = defaultGravity
-end)
-
-addSection(Tabs.Player, "Appearance")
-addButton(Tabs.Player, "Headless (Preview)")
-addButton(Tabs.Player, "Korblox (Preview)")
-
--- TROLL (UI-заглушки)
-addSection(Tabs.Troll, "Player Selection")
-
-local function getPlayerNames()
-	local names = {}
-	for _, player in ipairs(Players:GetPlayers()) do
-		if player ~= LocalPlayer then
-			table.insert(names, player.Name)
-		end
-	end
-	if #names == 0 then
-		table.insert(names, "No other players")
-	end
-	return names
-end
-
-local playerNames = getPlayerNames()
-Tabs.Troll:Dropdown({
-	Title = "Select Player",
-	Values = playerNames,
-	Value = playerNames[1],
-	Callback = function(value)
-		print("Selected player:", value)
-	end,
-})
-addButton(Tabs.Troll, "View Player Avatar")
-addButton(Tabs.Troll, "Sit Emote")
-addButton(Tabs.Troll, "Funny Effect Preview")
-
--- MUSIC
-addSection(Tabs.Music, "Music Player")
-
-local musicSound = Instance.new("Sound")
-musicSound.Name = "RedHubMusic"
-musicSound.Volume = 0.5
-musicSound.Looped = true
-musicSound.Parent = SoundService
-
-local musicId = ""
-
-Tabs.Music:Input({
-	Title = "Music ID",
-	Placeholder = "Enter audio asset ID",
-	Callback = function(value)
-		musicId = tostring(value or ""):gsub("%s+", "")
-	end,
-})
-addSlider(Tabs.Music, "Volume", 0, 100, 50, 5, function(value)
-	musicSound.Volume = math.clamp(value / 100, 0, 1)
-end)
-addButton(Tabs.Music, "▶ Play Music", function()
-	if not musicId:match("^%d+$") then
-		warn("RED HUB: Enter a numeric music ID")
-		return
-	end
-	musicSound:Stop()
-	musicSound.SoundId = "rbxassetid://" .. musicId
-	pcall(function() musicSound:Play() end)
-end)
-addButton(Tabs.Music, "■ Stop Music", function()
-	musicSound:Stop()
-end)
-
--- INFO
-local Settings = Window:Tab({
-	Title = "Info",
-	Icon = "",
-})
-addSection(Settings, "Player Information")
-
-local infoParagraph = Settings:Paragraph({
-	Title = "RED HUB V2",
-	Desc = "Player: " .. LocalPlayer.Name .. "\nFPS: measuring...\nPing: measuring...",
-})
-
-local frames = 0
-local lastTime = os.clock()
-
-table.insert(connections, RunService.RenderStepped:Connect(function()
-	if not alive then return end
-	frames += 1
-	local now = os.clock()
-	if now - lastTime >= 1 then
-		local fps = frames
-		frames = 0
-		lastTime = now
-
-		local ping = 0
-		pcall(function()
-			ping = math.round(LocalPlayer:GetNetworkPing() * 1000)
-		end)
-
-		pcall(function()
-			infoParagraph:SetDesc(
-				"Player: " .. LocalPlayer.Name ..
-				"\nFPS: " .. fps ..
-				"\nPing: " .. ping .. " ms"
-			)
-		end)
-	end
-end))
-
--- Кнопка открытия
-pcall(function()
-	Window:EditOpenButton({
-		Title = "RED HUB",
-		Icon = "",
-		CornerRadius = UDim.new(1, 0),
-		StrokeThickness = 1,
-		Color = ColorSequence.new(Color3.fromRGB(0, 0, 0), Color3.fromRGB(25, 25, 25)),
-		OnlyMobile = false,
-		Enabled = true,
-		Draggable = true,
-	})
-end)
 
 _G.RedHubWindow = Window
-_G.RedHubTabs = Tabs
 
-print("RED HUB V2: Loaded")
+-- Services
+local Players = game:GetService("Players")
+local Workspace = game:GetService("Workspace")
+local Lighting = game:GetService("Lighting")
+local RunService = game:GetService("RunService")
+local LocalPlayer = Players.LocalPlayer
+
+-- Tabs Definition
+local Tabs = {
+	Farm = Window:Tab({ Title = "Autofarm", Icon = "solar:dollar-minimalistic-bold" }),
+	ESP = Window:Tab({ Title = "ESP", Icon = "solar:eye-bold" }),
+	Combat = Window:Tab({ Title = "Combat", Icon = "lucide:shield" }),
+	Visuals = Window:Tab({ Title = "Visuals", Icon = "lucide:sparkles" })
+}
+
+-- 1. Autofarm Tab
+local isFarming = false
+local farmSpeed = 35
+local farmRadius = 200
+
+Tabs.Farm:Section({ Title = "Coin Autofarm" })
+
+Tabs.Farm:Toggle({
+	Title = "Safe Coin Autofarm",
+	Desc = "Automatically collects coins around the map using Tween.",
+	Value = false,
+	Callback = function(state)
+		isFarming = state
+		if state then
+			WindUI:Notify({ Title = "Autofarm", Content = "Autofarm enabled!", Duration = 2, Icon = "check" })
+			task.spawn(function()
+				local touchedCoins = {}
+				while isFarming do
+					task.wait(0.3)
+					pcall(function()
+						local map = nil
+						for _, v in workspace:GetDescendants() do
+							if v:IsA("Model") and v.Name == "Base" then map = v.Parent break end
+						end
+						if map and LocalPlayer.Character then
+							local coinContainer = map:FindFirstChild("CoinContainer")
+							local root = LocalPlayer.Character:FindFirstChild("HumanoidRootPart")
+							local humanoid = LocalPlayer.Character:FindFirstChildOfClass("Humanoid")
+							
+							if coinContainer and root and humanoid and humanoid.Health > 0 then
+								local closestCoin = nil
+								local shortestDist = farmRadius
+								
+								for _, desc in pairs(coinContainer:GetDescendants()) do
+									if desc:IsA("TouchTransmitter") and desc.Parent and not touchedCoins[desc.Parent] then
+										local coin = desc.Parent
+										local dist = (root.Position - coin.Position).Magnitude
+										if dist < shortestDist then
+											shortestDist = dist
+											closestCoin = coin
+										end
+									end
+								end
+								
+								if closestCoin then
+									local targetCFrame = closestCoin.CFrame + Vector3.new(0, 1, 0)
+									local dist = (root.Position - closestCoin.Position).Magnitude
+									local travelTime = math.clamp(dist / farmSpeed, 0.05, 1.2)
+									
+									local tweenInfo = TweenInfo.new(travelTime, Enum.EasingStyle.Linear)
+									local tween = game:GetService("TweenService"):Create(root, tweenInfo, {CFrame = targetCFrame})
+									tween:Play()
+									tween.Completed:Wait()
+									
+									touchedCoins[closestCoin] = true
+									task.wait(0.1)
+								end
+							end
+						end
+					end)
+				end
+			end)
+		else
+			WindUI:Notify({ Title = "Autofarm", Content = "Autofarm disabled.", Duration = 2, Icon = "power-off" })
+		end
+	end
+})
+
+Tabs.Farm:Slider({
+	Title = "Farm Speed",
+	Step = 5,
+	Value = { Min = 20, Max = 70, Default = 35 },
+	Callback = function(val)
+		farmSpeed = val
+	end
+})
+
+Tabs.Farm:Slider({
+	Title = "Search Radius",
+	Step = 50,
+	Value = { Min = 100, Max = 500, Default = 200 },
+	Callback = function(val)
+		farmRadius = val
+	end
+})
+
+-- 2. ESP Tab
+Tabs.ESP:Section({ Title = "Visual ESP" })
+
+local espActive = false
+local function getPlayerRole(player)
+	if not player.Character then return "Innocent" end
+	for _, item in ipairs(player.Character:GetChildren()) do  
+		if item:IsA("Tool") then  
+			if item.Name == "Knife" then return "Murderer"  
+			elseif item.Name == "Gun" or item.Name == "Revolver" then return "Sheriff" end  
+		end  
+	end  
+	if player:FindFirstChild("Backpack") then  
+		for _, item in ipairs(player.Backpack:GetChildren()) do  
+			if item.Name == "Knife" then return "Murderer"  
+			elseif item.Name == "Gun" or item.Name == "Revolver" then return "Sheriff" end  
+		end  
+	end  
+	return "Innocent"
+end
+
+Tabs.ESP:Toggle({
+	Title = "Player Role ESP",
+	Desc = "Highlights Murderer (Red), Sheriff (Blue), Innocents (Green).",
+	Value = false,
+	Callback = function(state)
+		espActive = state
+		if state then
+			task.spawn(function()
+				while espActive do
+					pcall(function()
+						for _, player in ipairs(Players:GetPlayers()) do
+							if player ~= LocalPlayer and player.Character then
+								local char = player.Character
+								local hl = char:FindFirstChild("RedHubESP")
+								if not hl then
+									hl = Instance.new("Highlight", char)
+									hl.Name = "RedHubESP"
+									hl.DepthMode = Enum.HighlightDepthMode.AlwaysOnTop
+									hl.FillTransparency = 0.5
+								end
+								local role = getPlayerRole(player)
+								if role == "Murderer" then  
+									hl.FillColor = Color3.fromRGB(255, 30, 30)   
+									hl.OutlineColor = Color3.fromRGB(255, 0, 0)  
+								elseif role == "Sheriff" then  
+									hl.FillColor = Color3.fromRGB(30, 144, 255)  
+									hl.OutlineColor = Color3.fromRGB(0, 100, 255)  
+								else  
+									hl.FillColor = Color3.fromRGB(40, 255, 40)   
+									hl.OutlineColor = Color3.fromRGB(0, 200, 0)  
+								end
+							end
+						end
+					end)
+					task.wait(0.5)
+				end
+			end)
+		else
+			pcall(function()
+				for _, player in ipairs(Players:GetPlayers()) do
+					if player.Character and player.Character:FindFirstChild("RedHubESP") then
+						player.Character.RedHubESP:Destroy()
+					end
+				end
+			end)
+		end
+	end
+})
+
+Tabs.ESP:Button({
+	Title = "Highlight Gun Drop",
+	Desc = "Marks the dropped gun location in yellow.",
+	Callback = function()
+		pcall(function()
+			for _, obj in ipairs(Workspace:GetChildren()) do
+				if (obj.Name == "GunDrop" or (obj:IsA("Tool") and (obj.Name == "Gun" or obj.Name == "Revolver"))) and not obj:FindFirstChild("GunESP_Highlight") then
+					local hl = Instance.new("Highlight", obj)
+					hl.Name = "GunESP_Highlight"
+					hl.FillColor = Color3.fromRGB(255, 215, 0)
+					hl.FillTransparency = 0.3
+				end
+			end
+			WindUI:Notify({ Title = "ESP", Content = "Gun highlighted!", Duration = 2, Icon = "eye" })
+		end)
+	end
+})
+
+-- 3. Combat Tab
+Tabs.Combat:Section({ Title = "Quick Actions" })
+
+Tabs.Combat:Button({
+	Title = "Shoot Murderer",
+	Desc = "Activates your gun tool instantly.",
+	Callback = function()
+		pcall(function()
+			local gun = LocalPlayer.Character and LocalPlayer.Character:FindFirstChildOfClass("Tool")
+			if gun and (gun.Name == "Gun" or gun.Name == "Revolver") then 
+				gun:Activate() 
+				WindUI:Notify({ Title = "Combat", Content = "Gun activated!", Duration = 2, Icon = "check" })
+			end
+		end)
+	end
+})
+
+Tabs.Combat:Button({
+	Title = "Throw Knife",
+	Desc = "Throws your knife tool instantly.",
+	Callback = function()
+		pcall(function()
+			local knife = LocalPlayer.Character and LocalPlayer.Character:FindFirstChildOfClass("Tool")
+			if knife and knife.Name == "Knife" then 
+				knife:Activate() 
+				WindUI:Notify({ Title = "Combat", Content = "Knife thrown!", Duration = 2, Icon = "check" })
+			end
+		end)
+	end
+})
+
+-- 4. Visuals Tab
+Tabs.Visuals:Section({ Title = "World Visuals" })
+
+Tabs.Visuals:Toggle({
+	Title = "Red Cyberpunk Shader",
+	Desc = "Changes lighting tone and removes shadows.",
+	Value = false,
+	Callback = function(state)
+		pcall(function()
+			if state then
+				Lighting.ClockTime = 0
+				Lighting.GlobalShadows = false
+				local cc = Lighting:FindFirstChild("RedHub_CC") or Instance.new("ColorCorrectionEffect", Lighting)
+				cc.Name = "RedHub_CC"
+				cc.TintColor = Color3.fromRGB(255, 180, 180)
+				cc.Contrast = 0.35
+			else
+				Lighting.ClockTime = 14
+				Lighting.GlobalShadows = true
+				for _, obj in ipairs(Lighting:GetChildren()) do
+					if obj:IsA("PostEffect") and obj.Name == "RedHub_CC" then 
+						obj:Destroy() 
+					end
+				end
+			end
+		end)
+	end
+})
+
+-- Final notification
+WindUI:Notify({
+	Title = "Red Hub Loaded",
+	Content = "Successfully initialized with custom background!",
+	Duration = 4,
+	Icon = "check"
+})
