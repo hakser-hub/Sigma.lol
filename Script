@@ -1,4 +1,4 @@
--- LocalScript: положить в StarterPlayer > StarterPlayerScripts (своя игра в Studio)
+-- LocalScript: положить в StarterPlayer > StarterPlayerScripts
 local Players = game:GetService("Players")
 local TweenService = game:GetService("TweenService")
 local RunService = game:GetService("RunService")
@@ -13,11 +13,9 @@ local player = Players.LocalPlayer
 local WHITE = Color3.new(1, 1, 1)
 local BLACK = Color3.fromRGB(18, 18, 22)
 
--- Безопасные параметры полёта и автофарма
-local SAFE_WAIT_OFFSET = 6       -- небольшое смещение вместо глубокого ухода под карту
 local FLY_SPEED = 26             -- скорость полёта (studs/s)
-local COIN_PAUSE = 0.25          -- пауза на монете для регистрации касания
-local MAX_STEP_TIME = 6.0        -- лимит на один полёт, чтобы не зависнуть
+local COIN_PAUSE = 0.22          -- пауза на монете
+local MAX_FLY_TIME = 7.0         -- лимит на полёт к одной монете
 
 local function img(id)
 	return "rbxthumb://type=Asset&id=" .. id .. "&w=420&h=420"
@@ -137,8 +135,8 @@ round(open, 999)
 round(icon, 999)
 make("UIStroke", { Color = WHITE, Thickness = 3, ApplyStrokeMode = Enum.ApplyStrokeMode.Border }, open)
 
--- Меню в стиле iOS
-local menu = frame(center(0, 0, 280, 276), BLACK, gui)
+-- Меню в стиле iOS (компактнее без SAFE HOLD)
+local menu = frame(center(0, 0, 280, 236), BLACK, gui)
 menu.Visible = false
 round(menu, 28)
 
@@ -171,7 +169,6 @@ RunService.RenderStepped:Connect(function(dt)
 	ring.Rotation = snake.Rotation
 end)
 
--- Анимация открытия и закрытия меню
 local scale = make("UIScale", { Scale = 0.8 }, menu)
 local menuAnimToken = 0
 
@@ -198,8 +195,8 @@ end
 -- Состояния функций
 local autoFarmEnabled = false
 local antiAfkEnabled = false
-local safeHoldEnabled = false
 local zombieAnimEnabled = true
+local noclipActive = false
 
 local function toggle(name, y, defaultOn, callback)
 	local on = defaultOn or false
@@ -224,22 +221,6 @@ local function toggle(name, y, defaultOn, callback)
 	end)
 end
 
--- Опорный блок (без глубокого ухода под карту)
-local underBlock = make("Part", {
-	Name = "SigmaUnderBlock",
-	Size = Vector3.new(16, 1.2, 16),
-	Anchored = true,
-	CanCollide = false,
-	CanQuery = false,
-	CanTouch = false,
-	Color = Color3.fromRGB(22, 22, 28),
-	Material = Enum.Material.Neon,
-	Transparency = 1,
-}, Workspace)
-
-local anchorOrigin = nil
-local savedCollisions = {}
-
 local function getRoot()
 	local char = player.Character
 	return char and char:FindFirstChild("HumanoidRootPart")
@@ -254,40 +235,17 @@ local function isValidVec(v)
 	return v.X == v.X and v.Y == v.Y and v.Z == v.Z and math.abs(v.Y) < 5000
 end
 
-local function setNoclip(char, enabled)
-	if not char then return end
-	if enabled then
-		table.clear(savedCollisions)
-		for _, part in ipairs(char:GetDescendants()) do
-			if part:IsA("BasePart") then
-				savedCollisions[part] = part.CanCollide
-				part.CanCollide = false
-			end
-		end
-	else
-		for part, oldCollide in pairs(savedCollisions) do
-			if part and part.Parent then
-				part.CanCollide = oldCollide
-			end
-		end
-		table.clear(savedCollisions)
-	end
-end
-
-local function moveSafeHold()
-	local root = getRoot()
+-- Постоянный noclip в Stepped пока активен полёт
+RunService.Stepped:Connect(function()
+	if not noclipActive then return end
 	local char = player.Character
-	if not root or not char then return end
-	if not anchorOrigin then
-		anchorOrigin = root.Position - Vector3.new(0, SAFE_WAIT_OFFSET, 0)
+	if not char then return end
+	for _, part in ipairs(char:GetDescendants()) do
+		if part:IsA("BasePart") and part.CanCollide then
+			part.CanCollide = false
+		end
 	end
-	underBlock.Position = anchorOrigin - Vector3.new(0, 3.2, 0)
-	underBlock.CanCollide = true
-	underBlock.Transparency = 0.45
-	root.AssemblyLinearVelocity = Vector3.zero
-	root.AssemblyAngularVelocity = Vector3.zero
-	char:PivotTo(CFrame.new(anchorOrigin + Vector3.new(0, 2.5, 0)))
-end
+end)
 
 -- Анимация зомби
 local zombieTrack = nil
@@ -316,7 +274,7 @@ local function applyZombiePose(char, enabled)
 	end
 end
 
--- Логика автофарма с полётом и noclip
+-- Логика поиска монет
 local rt = {
 	touchedCoins = {},
 	connections = setmetatable({}, { __mode = "v" }),
@@ -324,7 +282,7 @@ local rt = {
 	added = nil,
 	removing = nil,
 	waypoint = nil,
-	radius = 200,
+	radius = 300,
 	coins = {},
 }
 
@@ -334,12 +292,16 @@ local function disconnectConn(conn)
 	end
 end
 
-local function findMap()
+local function findCoinContainer()
+	local direct = Workspace:FindFirstChild("CoinContainer", true)
+	if direct then
+		return direct
+	end
 	for _, v in ipairs(Workspace:GetDescendants()) do
 		if v:IsA("Model") and v.Name == "Base" and v.Parent then
 			local cc = v.Parent:FindFirstChild("CoinContainer")
 			if cc then
-				return v.Parent
+				return cc
 			end
 		end
 	end
@@ -360,13 +322,11 @@ local function trackCoin(coin)
 
 	local touchInterest = coin:FindFirstChildWhichIsA("TouchTransmitter")
 	if touchInterest then
-		local conn
-		conn = touchInterest.AncestryChanged:Connect(function(_, parent)
+		rt.connections[coin] = touchInterest.AncestryChanged:Connect(function(_, parent)
 			if parent == nil then
 				markCoinTouched(coin)
 			end
 		end)
-		rt.connections[coin] = conn
 	end
 end
 
@@ -380,8 +340,7 @@ local function populateCoins()
 	disconnectConn(rt.added)
 	disconnectConn(rt.removing)
 
-	local map = findMap()
-	rt.coinContainer = map and map:FindFirstChild("CoinContainer")
+	rt.coinContainer = findCoinContainer()
 	if not rt.coinContainer then return false end
 
 	for _, descendant in ipairs(rt.coinContainer:GetDescendants()) do
@@ -449,60 +408,53 @@ local function clearCoinFarm()
 	rt.coinContainer = nil
 end
 
--- Плавный полёт с noclip со скоростью 26 studs/s
+-- Настоящий полёт с BodyVelocity (без борьбы с CFrame в Stepped)
 local function flyToTarget(char, root, hum, targetPos)
+	if not isValidVec(targetPos) then return end
+
 	local startClock = os.clock()
-	underBlock.CanCollide = false
-	underBlock.Transparency = 1
-	setNoclip(char, true)
+	noclipActive = true
 
 	local oldPlatformStand = hum.PlatformStand
 	hum.PlatformStand = true
 
-	local stepConn
-	stepConn = RunService.Stepped:Connect(function(_, dt)
-		if not autoFarmEnabled or not char.Parent or not root.Parent or hum.Health <= 0 then
-			return
-		end
-		for _, part in ipairs(char:GetDescendants()) do
-			if part:IsA("BasePart") and part.CanCollide then
-				part.CanCollide = false
-			end
+	local bv = Instance.new("BodyVelocity")
+	bv.Name = "SigmaFlyVelocity"
+	bv.MaxForce = Vector3.new(1e5, 1e5, 1e5)
+	bv.Velocity = Vector3.zero
+	bv.Parent = root
+
+	local bg = Instance.new("BodyGyro")
+	bg.Name = "SigmaFlyGyro"
+	bg.MaxTorque = Vector3.new(1e5, 1e5, 1e5)
+	bg.P = 3000
+	bg.CFrame = CFrame.lookAt(root.Position, targetPos)
+	bg.Parent = root
+
+	while autoFarmEnabled and char.Parent and root.Parent and hum.Health > 0 do
+		if (os.clock() - startClock) > MAX_FLY_TIME then
+			break
 		end
 
-		local current = root.Position
-		local delta = targetPos - current
+		local delta = targetPos - root.Position
 		local dist = delta.Magnitude
-		if dist <= 2.5 then
-			root.AssemblyLinearVelocity = Vector3.zero
-			return
+		if dist <= 3.0 then
+			break
 		end
 
 		local dir = delta.Unit
-		local moveDist = math.min(FLY_SPEED * dt, dist)
-		local nextPos = current + dir * moveDist
-		if not isValidVec(nextPos) then return end
-
-		root.AssemblyAngularVelocity = Vector3.zero
-		root.AssemblyLinearVelocity = dir * FLY_SPEED
-		root.CFrame = CFrame.lookAt(nextPos, targetPos)
-	end)
-
-	while autoFarmEnabled and char.Parent and root.Parent and hum.Health > 0 do
-		if (os.clock() - startClock) > MAX_STEP_TIME then
-			break
-		end
-		if (root.Position - targetPos).Magnitude <= 2.5 then
-			break
-		end
+		local speed = dist < 10 and math.max(12, FLY_SPEED * (dist / 10)) or FLY_SPEED
+		bv.Velocity = dir * speed
+		bg.CFrame = CFrame.lookAt(root.Position, targetPos)
 		RunService.Heartbeat:Wait()
 	end
 
-	disconnectConn(stepConn)
+	bv:Destroy()
+	bg:Destroy()
 	root.AssemblyLinearVelocity = Vector3.zero
 	root.AssemblyAngularVelocity = Vector3.zero
 	hum.PlatformStand = oldPlatformStand
-	setNoclip(char, false)
+	noclipActive = false
 end
 
 -- Anti-AFK
@@ -537,9 +489,6 @@ task.spawn(function()
 					if rt.waypoint then
 						flyToTarget(char, root, hum, rt.waypoint.Position)
 					end
-					if safeHoldEnabled then
-						moveSafeHold()
-					end
 					task.wait(0.9)
 				else
 					if not rt.coinContainer or not rt.coinContainer.Parent then
@@ -559,35 +508,33 @@ task.spawn(function()
 						markCoinTouched(coin)
 						task.wait(COIN_PAUSE)
 					else
-						if safeHoldEnabled then
-							moveSafeHold()
-						end
-						task.wait(0.5)
+						task.wait(0.4)
 					end
 				end
 			else
-				task.wait(0.5)
+				noclipActive = false
+				task.wait(0.4)
 			end
 		else
-			setNoclip(player.Character, false)
-			if safeHoldEnabled then
-				moveSafeHold()
-			else
-				underBlock.CanCollide = false
-				underBlock.Transparency = 1
-			end
-			task.wait(0.3)
+			noclipActive = false
+			task.wait(0.25)
 		end
 	end
 end)
 
--- Кнопки меню
+-- Кнопки меню (без SAFE HOLD)
 toggle("AUTO FARM", 54, false, function(on)
 	autoFarmEnabled = on
 	if not on then
+		noclipActive = false
 		clearCoinFarm()
-		anchorOrigin = nil
-		setNoclip(player.Character, false)
+		local root = getRoot()
+		if root then
+			local bv = root:FindFirstChild("SigmaFlyVelocity")
+			local bg = root:FindFirstChild("SigmaFlyGyro")
+			if bv then bv:Destroy() end
+			if bg then bg:Destroy() end
+		end
 		local hum = getHumanoid()
 		if hum then
 			hum.PlatformStand = false
@@ -595,22 +542,11 @@ toggle("AUTO FARM", 54, false, function(on)
 	end
 end)
 
-toggle("SAFE HOLD", 100, false, function(on)
-	safeHoldEnabled = on
-	anchorOrigin = nil
-	if on then
-		moveSafeHold()
-	else
-		underBlock.CanCollide = false
-		underBlock.Transparency = 1
-	end
-end)
-
-toggle("ANTI-AFK", 146, false, function(on)
+toggle("ANTI-AFK", 102, false, function(on)
 	antiAfkEnabled = on
 end)
 
--- HARD FPS BOOST (без блюра: отключаем BlurEffect и DepthOfField, ночь + оптимизация)
+-- HARD FPS BOOST
 local oldLighting = {
 	GlobalShadows = Lighting.GlobalShadows,
 	ClockTime = Lighting.ClockTime,
@@ -652,7 +588,7 @@ local function disableBlur()
 end
 
 local function boost(o)
-	if saved[o] or o == underBlock then return end
+	if saved[o] then return end
 	if o:IsA("BlurEffect") or o:IsA("DepthOfFieldEffect") then
 		hide(o, "Enabled", false)
 		return
@@ -681,7 +617,7 @@ local function boost(o)
 	end
 end
 
-toggle("FPS BOOST", 192, false, function(on)
+toggle("FPS BOOST", 150, false, function(on)
 	if added then
 		added:Disconnect()
 		added = nil
@@ -762,7 +698,7 @@ toggle("FPS BOOST", 192, false, function(on)
 	end
 end)
 
-text("script by: syx4riki on TT", 242, 13, menu)
+text("script by: syx4riki on TT", 200, 13, menu)
 
 -- Перетаскивание и открытие/закрытие
 local dragged = false
@@ -824,8 +760,7 @@ end)
 
 -- Настройка персонажа: только анимация зомби
 local function setup(char)
-	anchorOrigin = nil
-	table.clear(savedCollisions)
+	noclipActive = false
 	clearCoinFarm()
 	local hum = char:WaitForChild("Humanoid")
 	task.wait(0.2)
