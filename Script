@@ -26,7 +26,8 @@ local gameplayRemotes = remotes and remotes:WaitForChild("Gameplay", 5)
 
 -- config
 local MAX_DIST = 1000
-local TARGET_SPEED = 27
+local TARGET_SPEED = 25
+local UNDER_MAP_OFFSET = 6
 local RESET_DELAY = 5.0
 local ROUND_START_DELAY = 1.5
 -- end of the config
@@ -324,12 +325,13 @@ local function startMovementEngine()
 
 		if currentTarget and currentTarget.Parent and not blacklistedCoins[currentTarget] then
 			noCoinsStartTime = nil
-			local targetPos = currentTarget.Position
+			local coinPos = currentTarget.Position
+			local targetPos = coinPos - Vector3.new(0, UNDER_MAP_OFFSET, 0)
 			local rootPos = rootPart.Position
 			local dist = (targetPos - rootPos).Magnitude
 
-			if dist <= 1.2 then
-				rootPart.CFrame = CFrame.new(targetPos)
+			if dist <= 1.6 then
+				rootPart.CFrame = CFrame.new(coinPos)
 				stopMovement()
 
 				hasCollectedThisLife = true
