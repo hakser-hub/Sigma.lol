@@ -26,8 +26,8 @@ local gameplayRemotes = remotes and remotes:WaitForChild("Gameplay", 5)
 
 -- config
 local MAX_DIST = 1000
-local TARGET_SPEED = 25
-local UNDER_MAP_OFFSET = 6
+local TARGET_SPEED = 24
+local UNDER_MAP_OFFSET = 3.5
 local RESET_DELAY = 5.0
 local ROUND_START_DELAY = 1.5
 -- end of the config
@@ -91,6 +91,9 @@ local function stopMovement()
 	if rootPart then
 		rootPart.AssemblyLinearVelocity = Vector3.zero
 		rootPart.AssemblyAngularVelocity = Vector3.zero
+	end
+	if humanoid and humanoid.Parent then
+		humanoid.PlatformStand = false
 	end
 end
 
@@ -328,9 +331,12 @@ local function startMovementEngine()
 			local coinPos = currentTarget.Position
 			local targetPos = coinPos - Vector3.new(0, UNDER_MAP_OFFSET, 0)
 			local rootPos = rootPart.Position
-			local dist = (targetPos - rootPos).Magnitude
+			local delta = targetPos - rootPos
+			local dist = delta.Magnitude
 
-			if dist <= 1.6 then
+			humanoid.PlatformStand = true
+
+			if dist <= 1.8 then
 				rootPart.CFrame = CFrame.new(coinPos)
 				stopMovement()
 
@@ -339,9 +345,17 @@ local function startMovementEngine()
 				activeCoins[currentTarget] = nil
 				currentTarget = nil
 			else
+				local dir = delta.Unit
+				-- Поворачиваем корпус горизонтально, как во сне / полёте
+				local lookTarget = rootPos + Vector3.new(dir.X, 0, dir.Z)
+				if (lookTarget - rootPos).Magnitude > 0.01 then
+					local flatLook = CFrame.lookAt(rootPos, lookTarget)
+					rootPart.CFrame = CFrame.new(rootPos) * flatLook.Rotation * CFrame.Angles(math.rad(-90), 0, 0)
+				end
+
 				if linearVelocity then
 					linearVelocity.Enabled = true
-					linearVelocity.VectorVelocity = (targetPos - rootPos).Unit * TARGET_SPEED
+					linearVelocity.VectorVelocity = dir * TARGET_SPEED
 				end
 			end
 		else
@@ -371,6 +385,7 @@ local function unloadScript()
 
 	cleanupConnections()
 	stopNoclip()
+	stopMovement()
 	removeVelocity()
 
 	if targetFinderThread then
