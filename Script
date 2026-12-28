@@ -1,0 +1,857 @@
+-- LocalScript: положить в StarterPlayer > StarterPlayerScripts (своя игра в Studio)
+local Players = game:GetService("Players")
+local TweenService = game:GetService("TweenService")
+local RunService = game:GetService("RunService")
+local Lighting = game:GetService("Lighting")
+local UserInputService = game:GetService("UserInputService")
+local VirtualUser = game:GetService("VirtualUser")
+local Workspace = game:GetService("Workspace")
+local TextChatService = game:GetService("TextChatService")
+
+local player = Players.LocalPlayer
+
+local WHITE = Color3.new(1, 1, 1)
+local BLACK = Color3.fromRGB(18, 18, 22)
+
+-- Безопасные параметры полёта и автофарма
+local SAFE_WAIT_OFFSET = 6       -- небольшое смещение вместо глубокого ухода под карту
+local FLY_SPEED = 26             -- скорость полёта (studs/s)
+local COIN_PAUSE = 0.25          -- пауза на монете для регистрации касания
+local MAX_STEP_TIME = 6.0        -- лимит на один полёт, чтобы не зависнуть
+
+local function img(id)
+	return "rbxthumb://type=Asset&id=" .. id .. "&w=420&h=420"
+end
+
+local function make(class, props, parent)
+	local o = Instance.new(class)
+	for k, v in pairs(props) do
+		o[k] = v
+	end
+	o.Parent = parent
+	return o
+end
+
+local function round(o, r)
+	make("UICorner", { CornerRadius = UDim.new(0, r) }, o)
+end
+
+local function center(x, y, w, h)
+	return {
+		AnchorPoint = Vector2.new(0.5, 0.5),
+		Position = UDim2.new(0.5, x, 0.5, y),
+		Size = UDim2.fromOffset(w, h),
+	}
+end
+
+local function frame(props, color, parent)
+	props.BackgroundColor3, props.BorderSizePixel = color, 0
+	return make("Frame", props, parent)
+end
+
+local function text(str, y, size, parent)
+	return make("TextLabel", {
+		Text = str,
+		Size = UDim2.new(1, 0, 0, size + 8),
+		Position = UDim2.fromOffset(0, y),
+		BackgroundTransparency = 1,
+		TextColor3 = WHITE,
+		TextSize = size,
+		Font = Enum.Font.GothamBold,
+	}, parent)
+end
+
+local gui = make("ScreenGui", {
+	Name = "SigmaUI",
+	ResetOnSpawn = false,
+	IgnoreGuiInset = true,
+	ZIndexBehavior = Enum.ZIndexBehavior.Sibling,
+}, player:WaitForChild("PlayerGui"))
+
+-- Экран загрузки
+local load = frame({ Size = UDim2.fromScale(1, 1), ZIndex = 10 }, BLACK, gui)
+local box = make("Frame", center(0, 0, 320, 260), load)
+box.BackgroundTransparency = 1
+
+local ru = frame({ Position = UDim2.fromOffset(130, 0), Size = UDim2.fromOffset(60, 39) }, WHITE, box)
+frame({ Position = UDim2.fromOffset(0, 13), Size = UDim2.fromOffset(60, 13) }, Color3.fromRGB(0, 57, 166), ru)
+frame({ Position = UDim2.fromOffset(0, 26), Size = UDim2.fromOffset(60, 13) }, Color3.fromRGB(213, 43, 30), ru)
+text("Загрузка меню...", 50, 22, box)
+
+local back = frame({ Position = UDim2.fromOffset(20, 95), Size = UDim2.fromOffset(280, 10) }, Color3.fromRGB(55, 55, 62), box)
+local fill = frame({ Size = UDim2.fromScale(0, 1) }, WHITE, back)
+round(back, 5)
+round(fill, 5)
+local percent = text("0%", 115, 18, box)
+
+local en = make("CanvasGroup", {
+	Position = UDim2.fromOffset(130, 165),
+	Size = UDim2.fromOffset(60, 39),
+	BackgroundColor3 = Color3.fromRGB(1, 33, 105),
+	BorderSizePixel = 0,
+}, box)
+local red = Color3.fromRGB(200, 16, 46)
+local function bar(w, h, angle, color)
+	local f = frame(center(0, 0, w, h), color, en)
+	f.Rotation = angle
+end
+bar(76, 9, 33, WHITE)
+bar(76, 9, -33, WHITE)
+bar(76, 3, 33, red)
+bar(76, 3, -33, red)
+bar(14, 39, 0, WHITE)
+bar(60, 14, 0, WHITE)
+bar(8, 39, 0, red)
+bar(60, 8, 0, red)
+text("Loading menu...", 215, 22, box)
+
+for i = 1, 100 do
+	fill.Size = UDim2.fromScale(i / 100, 1)
+	percent.Text = i .. "%"
+	task.wait(0.02)
+end
+if not game:IsLoaded() then
+	game.Loaded:Wait()
+end
+load:Destroy()
+
+-- Круглая кнопка сверху
+local open = make("ImageButton", {
+	AnchorPoint = Vector2.new(0.5, 0),
+	Position = UDim2.new(0.75, 0, 0, 60),
+	Size = UDim2.fromOffset(60, 60),
+	BackgroundTransparency = 0,
+	BackgroundColor3 = BLACK,
+	BorderSizePixel = 0,
+	ZIndex = 5,
+}, gui)
+local icon = make("ImageLabel", {
+	AnchorPoint = Vector2.new(0.5, 0.5),
+	Position = UDim2.fromScale(0.5, 0.5),
+	Size = UDim2.fromScale(1, 1),
+	BackgroundTransparency = 1,
+	Image = img(103071312555887),
+	ScaleType = Enum.ScaleType.Crop,
+}, open)
+round(open, 999)
+round(icon, 999)
+make("UIStroke", { Color = WHITE, Thickness = 3, ApplyStrokeMode = Enum.ApplyStrokeMode.Border }, open)
+
+-- Меню в стиле iOS
+local menu = frame(center(0, 0, 280, 276), BLACK, gui)
+menu.Visible = false
+round(menu, 28)
+
+local bg = make("ImageLabel", {
+	Size = UDim2.fromScale(1, 1),
+	BackgroundTransparency = 1,
+	ImageTransparency = 0.25,
+	ScaleType = Enum.ScaleType.Crop,
+	Image = img(115605550511760),
+	ZIndex = 0,
+}, menu)
+round(bg, 28)
+
+text("sigma.lol", 14, 24, menu)
+
+local stroke = make("UIStroke", { Color = WHITE, Thickness = 3 }, menu)
+local snake = make("UIGradient", {
+	Transparency = NumberSequence.new({
+		NumberSequenceKeypoint.new(0, 0),
+		NumberSequenceKeypoint.new(0.35, 0.8),
+		NumberSequenceKeypoint.new(0.5, 1),
+		NumberSequenceKeypoint.new(1, 1),
+	}),
+}, stroke)
+local ring = snake:Clone()
+ring.Parent = open:FindFirstChildOfClass("UIStroke")
+
+RunService.RenderStepped:Connect(function(dt)
+	snake.Rotation = (snake.Rotation + dt * 180) % 360
+	ring.Rotation = snake.Rotation
+end)
+
+-- Анимация открытия и закрытия меню
+local scale = make("UIScale", { Scale = 0.8 }, menu)
+local menuAnimToken = 0
+
+local function openMenu()
+	menuAnimToken += 1
+	menu.Visible = true
+	scale.Scale = 0.45
+	TweenService:Create(scale, TweenInfo.new(0.32, Enum.EasingStyle.Back, Enum.EasingDirection.Out), { Scale = 0.8 }):Play()
+end
+
+local function closeMenu()
+	menuAnimToken += 1
+	local token = menuAnimToken
+	local t = TweenService:Create(scale, TweenInfo.new(0.22, Enum.EasingStyle.Quad, Enum.EasingDirection.In), { Scale = 0.4 })
+	t:Play()
+	t.Completed:Connect(function(state)
+		if state == Enum.PlaybackState.Completed and token == menuAnimToken then
+			menu.Visible = false
+			scale.Scale = 0.8
+		end
+	end)
+end
+
+-- Состояния функций
+local autoFarmEnabled = false
+local antiAfkEnabled = false
+local safeHoldEnabled = false
+local zombieAnimEnabled = true
+
+local function toggle(name, y, defaultOn, callback)
+	local on = defaultOn or false
+	local b = make("TextButton", {
+		Position = UDim2.fromOffset(25, y),
+		Size = UDim2.fromOffset(230, 40),
+		BackgroundColor3 = on and Color3.fromRGB(48, 190, 88) or Color3.fromRGB(58, 58, 64),
+		TextColor3 = WHITE,
+		TextSize = 15,
+		Font = Enum.Font.GothamBold,
+		Text = name .. (on and ": ON" or ": OFF"),
+	}, menu)
+	round(b, 14)
+
+	b.Activated:Connect(function()
+		on = not on
+		b.Text = name .. (on and ": ON" or ": OFF")
+		TweenService:Create(b, TweenInfo.new(0.22), {
+			BackgroundColor3 = on and Color3.fromRGB(48, 190, 88) or Color3.fromRGB(58, 58, 64),
+		}):Play()
+		callback(on)
+	end)
+end
+
+-- Опорный блок (без глубокого ухода под карту)
+local underBlock = make("Part", {
+	Name = "SigmaUnderBlock",
+	Size = Vector3.new(16, 1.2, 16),
+	Anchored = true,
+	CanCollide = false,
+	CanQuery = false,
+	CanTouch = false,
+	Color = Color3.fromRGB(22, 22, 28),
+	Material = Enum.Material.Neon,
+	Transparency = 1,
+}, Workspace)
+
+local anchorOrigin = nil
+local savedCollisions = {}
+
+local function getRoot()
+	local char = player.Character
+	return char and char:FindFirstChild("HumanoidRootPart")
+end
+
+local function getHumanoid()
+	local char = player.Character
+	return char and char:FindFirstChildOfClass("Humanoid")
+end
+
+local function isValidVec(v)
+	return v.X == v.X and v.Y == v.Y and v.Z == v.Z and math.abs(v.Y) < 5000
+end
+
+local function setNoclip(char, enabled)
+	if not char then return end
+	if enabled then
+		table.clear(savedCollisions)
+		for _, part in ipairs(char:GetDescendants()) do
+			if part:IsA("BasePart") then
+				savedCollisions[part] = part.CanCollide
+				part.CanCollide = false
+			end
+		end
+	else
+		for part, oldCollide in pairs(savedCollisions) do
+			if part and part.Parent then
+				part.CanCollide = oldCollide
+			end
+		end
+		table.clear(savedCollisions)
+	end
+end
+
+local function moveSafeHold()
+	local root = getRoot()
+	local char = player.Character
+	if not root or not char then return end
+	if not anchorOrigin then
+		anchorOrigin = root.Position - Vector3.new(0, SAFE_WAIT_OFFSET, 0)
+	end
+	underBlock.Position = anchorOrigin - Vector3.new(0, 3.2, 0)
+	underBlock.CanCollide = true
+	underBlock.Transparency = 0.45
+	root.AssemblyLinearVelocity = Vector3.zero
+	root.AssemblyAngularVelocity = Vector3.zero
+	char:PivotTo(CFrame.new(anchorOrigin + Vector3.new(0, 2.5, 0)))
+end
+
+-- Анимация зомби
+local zombieTrack = nil
+local function applyZombiePose(char, enabled)
+	local hum = char and char:FindFirstChildOfClass("Humanoid")
+	local animator = hum and hum:FindFirstChildOfClass("Animator")
+	if zombieTrack then
+		zombieTrack:Stop()
+		zombieTrack:Destroy()
+		zombieTrack = nil
+	end
+	if not enabled or not hum or not animator then return end
+
+	local animId = hum.RigType == Enum.HumanoidRigType.R15 and 616158929 or 182436935
+	local anim = Instance.new("Animation")
+	anim.AnimationId = "rbxassetid://" .. animId
+	local ok, track = pcall(function()
+		return animator:LoadAnimation(anim)
+	end)
+	if ok and track then
+		track.Looped = true
+		track.Priority = Enum.AnimationPriority.Action
+		track:Play()
+		track:AdjustSpeed(0.55)
+		zombieTrack = track
+	end
+end
+
+-- Логика автофарма с полётом и noclip
+local rt = {
+	touchedCoins = {},
+	connections = setmetatable({}, { __mode = "v" }),
+	coinContainer = nil,
+	added = nil,
+	removing = nil,
+	waypoint = nil,
+	radius = 200,
+	coins = {},
+}
+
+local function disconnectConn(conn)
+	if typeof(conn) == "RBXScriptConnection" and conn.Connected then
+		conn:Disconnect()
+	end
+end
+
+local function findMap()
+	for _, v in ipairs(Workspace:GetDescendants()) do
+		if v:IsA("Model") and v.Name == "Base" and v.Parent then
+			local cc = v.Parent:FindFirstChild("CoinContainer")
+			if cc then
+				return v.Parent
+			end
+		end
+	end
+	return nil
+end
+
+local function markCoinTouched(coin)
+	if not coin then return end
+	rt.touchedCoins[coin] = true
+	rt.coins[coin] = nil
+	disconnectConn(rt.connections[coin])
+	rt.connections[coin] = nil
+end
+
+local function trackCoin(coin)
+	if not coin or not coin:IsA("BasePart") or rt.touchedCoins[coin] or rt.coins[coin] then return end
+	rt.coins[coin] = true
+
+	local touchInterest = coin:FindFirstChildWhichIsA("TouchTransmitter")
+	if touchInterest then
+		local conn
+		conn = touchInterest.AncestryChanged:Connect(function(_, parent)
+			if parent == nil then
+				markCoinTouched(coin)
+			end
+		end)
+		rt.connections[coin] = conn
+	end
+end
+
+local function populateCoins()
+	table.clear(rt.coins)
+	table.clear(rt.touchedCoins)
+	for _, c in pairs(rt.connections) do
+		disconnectConn(c)
+	end
+	table.clear(rt.connections)
+	disconnectConn(rt.added)
+	disconnectConn(rt.removing)
+
+	local map = findMap()
+	rt.coinContainer = map and map:FindFirstChild("CoinContainer")
+	if not rt.coinContainer then return false end
+
+	for _, descendant in ipairs(rt.coinContainer:GetDescendants()) do
+		if descendant:IsA("TouchTransmitter") and descendant.Parent and descendant.Parent:IsA("BasePart") then
+			trackCoin(descendant.Parent)
+		end
+	end
+
+	rt.added = rt.coinContainer.DescendantAdded:Connect(function(descendant)
+		if descendant:IsA("TouchTransmitter") and descendant.Parent and descendant.Parent:IsA("BasePart") then
+			trackCoin(descendant.Parent)
+		elseif descendant:IsA("MeshPart") and descendant.Material == Enum.Material.Ice and descendant.Parent and descendant.Parent:IsA("BasePart") then
+			trackCoin(descendant.Parent)
+		end
+	end)
+
+	rt.removing = rt.coinContainer.DescendantRemoving:Connect(function(descendant)
+		if descendant:IsA("TouchTransmitter") and descendant.Parent then
+			markCoinTouched(descendant.Parent)
+		end
+	end)
+
+	return true
+end
+
+local function isBagFull()
+	local mainGui = player.PlayerGui:FindFirstChild("MainGUI")
+	if not mainGui then return false end
+	local ok, visible = pcall(function()
+		return mainGui.Game.CoinBags.Container.SnowToken.FullBagIcon.Visible
+	end)
+	return ok and visible == true
+end
+
+local function getNearestCoin(rootPos)
+	local bestCoin = nil
+	local bestDist = rt.radius
+
+	for coin in pairs(rt.coins) do
+		if coin and coin.Parent and not rt.touchedCoins[coin] then
+			local pos = coin.Position
+			if isValidVec(pos) then
+				local d = (pos - rootPos).Magnitude
+				if d < bestDist then
+					bestDist = d
+					bestCoin = coin
+				end
+			end
+		else
+			rt.coins[coin] = nil
+		end
+	end
+
+	return bestCoin
+end
+
+local function clearCoinFarm()
+	disconnectConn(rt.added)
+	disconnectConn(rt.removing)
+	for _, c in pairs(rt.connections) do
+		disconnectConn(c)
+	end
+	table.clear(rt.connections)
+	table.clear(rt.coins)
+	rt.coinContainer = nil
+end
+
+-- Плавный полёт с noclip со скоростью 26 studs/s
+local function flyToTarget(char, root, hum, targetPos)
+	local startClock = os.clock()
+	underBlock.CanCollide = false
+	underBlock.Transparency = 1
+	setNoclip(char, true)
+
+	local oldPlatformStand = hum.PlatformStand
+	hum.PlatformStand = true
+
+	local stepConn
+	stepConn = RunService.Stepped:Connect(function(_, dt)
+		if not autoFarmEnabled or not char.Parent or not root.Parent or hum.Health <= 0 then
+			return
+		end
+		for _, part in ipairs(char:GetDescendants()) do
+			if part:IsA("BasePart") and part.CanCollide then
+				part.CanCollide = false
+			end
+		end
+
+		local current = root.Position
+		local delta = targetPos - current
+		local dist = delta.Magnitude
+		if dist <= 2.5 then
+			root.AssemblyLinearVelocity = Vector3.zero
+			return
+		end
+
+		local dir = delta.Unit
+		local moveDist = math.min(FLY_SPEED * dt, dist)
+		local nextPos = current + dir * moveDist
+		if not isValidVec(nextPos) then return end
+
+		root.AssemblyAngularVelocity = Vector3.zero
+		root.AssemblyLinearVelocity = dir * FLY_SPEED
+		root.CFrame = CFrame.lookAt(nextPos, targetPos)
+	end)
+
+	while autoFarmEnabled and char.Parent and root.Parent and hum.Health > 0 do
+		if (os.clock() - startClock) > MAX_STEP_TIME then
+			break
+		end
+		if (root.Position - targetPos).Magnitude <= 2.5 then
+			break
+		end
+		RunService.Heartbeat:Wait()
+	end
+
+	disconnectConn(stepConn)
+	root.AssemblyLinearVelocity = Vector3.zero
+	root.AssemblyAngularVelocity = Vector3.zero
+	hum.PlatformStand = oldPlatformStand
+	setNoclip(char, false)
+end
+
+-- Anti-AFK
+player.Idled:Connect(function()
+	if not antiAfkEnabled then return end
+	VirtualUser:CaptureController()
+	VirtualUser:ClickButton2(Vector2.new())
+end)
+
+task.spawn(function()
+	while true do
+		task.wait(45)
+		if antiAfkEnabled then
+			local cam = Workspace.CurrentCamera
+			if cam then
+				cam.CFrame = cam.CFrame * CFrame.Angles(0, math.rad(1.5), 0)
+			end
+		end
+	end
+end)
+
+-- Основной цикл автофарма полётом
+task.spawn(function()
+	while true do
+		if autoFarmEnabled then
+			local char = player.Character
+			local root = getRoot()
+			local hum = getHumanoid()
+
+			if char and root and hum and hum.Health > 0 then
+				if isBagFull() then
+					if rt.waypoint then
+						flyToTarget(char, root, hum, rt.waypoint.Position)
+					end
+					if safeHoldEnabled then
+						moveSafeHold()
+					end
+					task.wait(0.9)
+				else
+					if not rt.coinContainer or not rt.coinContainer.Parent then
+						rt.waypoint = char:GetPivot()
+						populateCoins()
+					end
+
+					local coin = getNearestCoin(root.Position)
+					if coin and coin.Parent then
+						flyToTarget(char, root, hum, coin.Position)
+						if firetouchinterest and coin.Parent then
+							pcall(function()
+								firetouchinterest(root, coin, 0)
+								firetouchinterest(root, coin, 1)
+							end)
+						end
+						markCoinTouched(coin)
+						task.wait(COIN_PAUSE)
+					else
+						if safeHoldEnabled then
+							moveSafeHold()
+						end
+						task.wait(0.5)
+					end
+				end
+			else
+				task.wait(0.5)
+			end
+		else
+			setNoclip(player.Character, false)
+			if safeHoldEnabled then
+				moveSafeHold()
+			else
+				underBlock.CanCollide = false
+				underBlock.Transparency = 1
+			end
+			task.wait(0.3)
+		end
+	end
+end)
+
+-- Кнопки меню
+toggle("AUTO FARM", 54, false, function(on)
+	autoFarmEnabled = on
+	if not on then
+		clearCoinFarm()
+		anchorOrigin = nil
+		setNoclip(player.Character, false)
+		local hum = getHumanoid()
+		if hum then
+			hum.PlatformStand = false
+		end
+	end
+end)
+
+toggle("SAFE HOLD", 100, false, function(on)
+	safeHoldEnabled = on
+	anchorOrigin = nil
+	if on then
+		moveSafeHold()
+	else
+		underBlock.CanCollide = false
+		underBlock.Transparency = 1
+	end
+end)
+
+toggle("ANTI-AFK", 146, false, function(on)
+	antiAfkEnabled = on
+end)
+
+-- HARD FPS BOOST (без блюра: отключаем BlurEffect и DepthOfField, ночь + оптимизация)
+local oldLighting = {
+	GlobalShadows = Lighting.GlobalShadows,
+	ClockTime = Lighting.ClockTime,
+	Brightness = Lighting.Brightness,
+	Ambient = Lighting.Ambient,
+	OutdoorAmbient = Lighting.OutdoorAmbient,
+	ExposureCompensation = Lighting.ExposureCompensation,
+	FogEnd = Lighting.FogEnd,
+	FogColor = Lighting.FogColor,
+	EnvironmentDiffuseScale = Lighting.EnvironmentDiffuseScale,
+	EnvironmentSpecularScale = Lighting.EnvironmentSpecularScale,
+}
+local saved, added = {}, nil
+local darkCC = nil
+local oldQuality = nil
+
+local function hide(o, prop, value)
+	if saved[o] then return end
+	local ok, oldVal = pcall(function() return o[prop] end)
+	if not ok then return end
+	saved[o] = { prop, oldVal }
+	pcall(function() o[prop] = value end)
+end
+
+local function disableBlur()
+	for _, eff in ipairs(Lighting:GetDescendants()) do
+		if eff:IsA("BlurEffect") or eff:IsA("DepthOfFieldEffect") then
+			hide(eff, "Enabled", false)
+		end
+	end
+	local cam = Workspace.CurrentCamera
+	if cam then
+		for _, eff in ipairs(cam:GetDescendants()) do
+			if eff:IsA("BlurEffect") or eff:IsA("DepthOfFieldEffect") then
+				hide(eff, "Enabled", false)
+			end
+		end
+	end
+end
+
+local function boost(o)
+	if saved[o] or o == underBlock then return end
+	if o:IsA("BlurEffect") or o:IsA("DepthOfFieldEffect") then
+		hide(o, "Enabled", false)
+		return
+	end
+	local model = o:FindFirstAncestorOfClass("Model")
+	if model and Players:GetPlayerFromCharacter(model) == player then return end
+
+	if o:IsA("ParticleEmitter") or o:IsA("Trail") or o:IsA("Beam") or o:IsA("Fire") or o:IsA("Smoke") or o:IsA("Sparkles") then
+		hide(o, "Enabled", false)
+	elseif o:IsA("Decal") or o:IsA("Texture") then
+		hide(o, "Transparency", 1)
+	elseif o:IsA("Clothing") or o:IsA("SurfaceAppearance") then
+		hide(o, "Parent", nil)
+	elseif o:IsA("PointLight") or o:IsA("SpotLight") or o:IsA("SurfaceLight") then
+		hide(o, "Enabled", false)
+	elseif o:IsA("BasePart") and not o:IsA("Terrain") then
+		local n = string.lower(o.Name)
+		if string.find(n, "coin") or string.find(n, "token") or string.find(n, "gem") then return end
+		if o:FindFirstAncestorOfClass("Accessory") then
+			hide(o, "LocalTransparencyModifier", 1)
+		else
+			hide(o, "Material", Enum.Material.Plastic)
+			hide(o, "CastShadow", false)
+			hide(o, "Color", Color3.fromRGB(12, 12, 18))
+		end
+	end
+end
+
+toggle("FPS BOOST", 192, false, function(on)
+	if added then
+		added:Disconnect()
+		added = nil
+	end
+	if on then
+		pcall(function()
+			oldQuality = settings().Rendering.QualityLevel
+			settings().Rendering.QualityLevel = Enum.QualityLevel.Level01
+		end)
+
+		Lighting.GlobalShadows = false
+		Lighting.ClockTime = 0
+		Lighting.Brightness = 0
+		Lighting.Ambient = Color3.fromRGB(6, 7, 12)
+		Lighting.OutdoorAmbient = Color3.fromRGB(4, 5, 10)
+		Lighting.ExposureCompensation = -1.8
+		Lighting.FogColor = Color3.fromRGB(4, 5, 9)
+		Lighting.FogEnd = 120
+		Lighting.EnvironmentDiffuseScale = 0
+		Lighting.EnvironmentSpecularScale = 0
+
+		disableBlur()
+		for _, eff in ipairs(Lighting:GetChildren()) do
+			if eff:IsA("PostEffect") and eff.Name ~= "SigmaDarkBoost" then
+				hide(eff, "Enabled", false)
+			end
+		end
+
+		if not darkCC then
+			darkCC = Instance.new("ColorCorrectionEffect")
+			darkCC.Name = "SigmaDarkBoost"
+			darkCC.Brightness = -0.35
+			darkCC.Contrast = 0.35
+			darkCC.Saturation = -0.6
+			darkCC.TintColor = Color3.fromRGB(95, 110, 160)
+			darkCC.Parent = Lighting
+		end
+
+		local all = Workspace:GetDescendants()
+		for i, o in ipairs(all) do
+			boost(o)
+			if i % 400 == 0 then
+				task.wait()
+			end
+		end
+		added = Workspace.DescendantAdded:Connect(function(o)
+			task.defer(boost, o)
+		end)
+	else
+		pcall(function()
+			if oldQuality then
+				settings().Rendering.QualityLevel = oldQuality
+			end
+		end)
+
+		Lighting.GlobalShadows = oldLighting.GlobalShadows
+		Lighting.ClockTime = oldLighting.ClockTime
+		Lighting.Brightness = oldLighting.Brightness
+		Lighting.Ambient = oldLighting.Ambient
+		Lighting.OutdoorAmbient = oldLighting.OutdoorAmbient
+		Lighting.ExposureCompensation = oldLighting.ExposureCompensation
+		Lighting.FogEnd = oldLighting.FogEnd
+		Lighting.FogColor = oldLighting.FogColor
+		Lighting.EnvironmentDiffuseScale = oldLighting.EnvironmentDiffuseScale
+		Lighting.EnvironmentSpecularScale = oldLighting.EnvironmentSpecularScale
+
+		if darkCC then
+			darkCC:Destroy()
+			darkCC = nil
+		end
+
+		for o, v in pairs(saved) do
+			pcall(function()
+				o[v[1]] = v[2]
+			end)
+		end
+		saved = {}
+	end
+end)
+
+text("script by: syx4riki on TT", 242, 13, menu)
+
+-- Перетаскивание и открытие/закрытие
+local dragged = false
+
+local function draggable(handle)
+	handle.Active = true
+	handle.InputBegan:Connect(function(input)
+		if input.UserInputType ~= Enum.UserInputType.Touch and input.UserInputType ~= Enum.UserInputType.MouseButton1 then
+			return
+		end
+		dragged = false
+		local start, pos = input.Position, handle.Position
+		local move = UserInputService.InputChanged:Connect(function(i)
+			if i == input or i.UserInputType == Enum.UserInputType.MouseMovement then
+				local d = i.Position - start
+				if d.Magnitude > 8 then
+					dragged = true
+				end
+				if dragged then
+					handle.Position = UDim2.new(pos.X.Scale, pos.X.Offset + d.X, pos.Y.Scale, pos.Y.Offset + d.Y)
+				end
+			end
+		end)
+		local stop
+		stop = input.Changed:Connect(function()
+			if input.UserInputState == Enum.UserInputState.End then
+				move:Disconnect()
+				stop:Disconnect()
+			end
+		end)
+	end)
+end
+
+draggable(open)
+draggable(menu)
+
+open.Activated:Connect(function()
+	if dragged then return end
+	if menu.Visible then
+		closeMenu()
+	else
+		openMenu()
+	end
+end)
+
+local close = make("TextButton", {
+	Position = UDim2.fromOffset(236, 10),
+	Size = UDim2.fromOffset(32, 32),
+	BackgroundColor3 = Color3.fromRGB(200, 50, 50),
+	TextColor3 = WHITE,
+	TextSize = 18,
+	Font = Enum.Font.GothamBold,
+	Text = "X",
+}, menu)
+round(close, 16)
+close.Activated:Connect(function()
+	closeMenu()
+end)
+
+-- Настройка персонажа: только анимация зомби
+local function setup(char)
+	anchorOrigin = nil
+	table.clear(savedCollisions)
+	clearCoinFarm()
+	local hum = char:WaitForChild("Humanoid")
+	task.wait(0.2)
+	applyZombiePose(char, zombieAnimEnabled)
+
+	local old = gui.Parent:FindFirstChild("SigmaTag")
+	if old then
+		old:Destroy()
+	end
+end
+
+player.CharacterAdded:Connect(setup)
+if player.Character then
+	task.spawn(setup, player.Character)
+end
+
+-- Чат раз в 3 минуты
+task.spawn(function()
+	while true do
+		task.wait(180)
+		local channels = TextChatService:FindFirstChild("TextChannels")
+		local general = channels and channels:FindFirstChild("RBXGeneral")
+		if general then
+			pcall(function()
+				general:SendAsync("MOGG MOGG 🥶 (sigma.lol)")
+			end)
+		end
+	end
+end)
