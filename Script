@@ -13,9 +13,10 @@ local player = Players.LocalPlayer
 local WHITE = Color3.new(1, 1, 1)
 local BLACK = Color3.fromRGB(18, 18, 22)
 
-local FLY_SPEED = 26             -- скорость полёта (studs/s)
-local COIN_PAUSE = 0.22          -- пауза на монете
-local MAX_FLY_TIME = 7.0         -- лимит на полёт к одной монете
+local FLY_SPEED = 30             -- скорость полёта (studs/s)
+local UNDER_MAP_OFFSET = 7       -- смещение под карту/монету во время полёта
+local COIN_PAUSE = 0.15          -- короткая пауза после подбора
+local MAX_FLY_TIME = 8.0         -- лимит на полёт к одной монете
 
 local function img(id)
 	return "rbxthumb://type=Asset&id=" .. id .. "&w=420&h=420"
@@ -135,7 +136,7 @@ round(open, 999)
 round(icon, 999)
 make("UIStroke", { Color = WHITE, Thickness = 3, ApplyStrokeMode = Enum.ApplyStrokeMode.Border }, open)
 
--- Меню в стиле iOS (компактнее без SAFE HOLD)
+-- Меню в стиле iOS
 local menu = frame(center(0, 0, 280, 236), BLACK, gui)
 menu.Visible = false
 round(menu, 28)
@@ -274,7 +275,7 @@ local function applyZombiePose(char, enabled)
 	end
 end
 
--- Логика поиска монет
+-- Логика монет
 local rt = {
 	touchedCoins = {},
 	connections = setmetatable({}, { __mode = "v" }),
@@ -282,7 +283,7 @@ local rt = {
 	added = nil,
 	removing = nil,
 	waypoint = nil,
-	radius = 300,
+	radius = math.huge,
 	coins = {},
 }
 
@@ -314,6 +315,18 @@ local function markCoinTouched(coin)
 	rt.coins[coin] = nil
 	disconnectConn(rt.connections[coin])
 	rt.connections[coin] = nil
+end
+
+local function isCoinAlive(coin)
+	if not coin or rt.touchedCoins[coin] then return false end
+	if not coin.Parent or not coin:IsDescendantOf(Workspace) then return false end
+	local touch = coin:FindFirstChildWhichIsA("TouchTransmitter")
+	if not touch then return false end
+	if coin:IsA("BasePart") then
+		if coin.Transparency >= 0.98 then return false end
+		return isValidVec(coin.Position)
+	end
+	return false
 end
 
 local function trackCoin(coin)
@@ -375,21 +388,18 @@ local function isBagFull()
 	return ok and visible == true
 end
 
-local function getNearestCoin(rootPos)
+local function getNearestCoin(rootPos, ignoreCoin)
 	local bestCoin = nil
-	local bestDist = rt.radius
+	local bestDist = math.huge
 
 	for coin in pairs(rt.coins) do
-		if coin and coin.Parent and not rt.touchedCoins[coin] then
-			local pos = coin.Position
-			if isValidVec(pos) then
-				local d = (pos - rootPos).Magnitude
-				if d < bestDist then
-					bestDist = d
-					bestCoin = coin
-				end
+		if coin ~= ignoreCoin and isCoinAlive(coin) then
+			local d = (coin.Position - rootPos).Magnitude
+			if d < bestDist then
+				bestDist = d
+				bestCoin = coin
 			end
-		else
+		elseif coin ~= ignoreCoin then
 			rt.coins[coin] = nil
 		end
 	end
@@ -408,8 +418,83 @@ local function clearCoinFarm()
 	rt.coinContainer = nil
 end
 
--- Настоящий полёт с BodyVelocity (без борьбы с CFrame в Stepped)
-local function flyToTarget(char, root, hum, targetPos)
+local function cleanupFlight(root, hum, oldPlatformStand)
+	if root then
+		local bv = root:FindFirstChild("SigmaFlyVelocity")
+		local bg = root:FindFirstChild("SigmaFlyGyro")
+		if bv then bv:Destroy() end
+		if bg then bg:Destroy() end
+		root.AssemblyLinearVelocity = Vector3.zero
+		root.AssemblyAngularVelocity = Vector3.zero
+	end
+	if hum then
+		hum.PlatformStand = oldPlatformStand or false
+	end
+	noclipActive = false
+end
+
+-- Полёт под картой (30 studs/s) с мгновенным переключением, если монета пропала
+local function flyToCoinUnderMap(char, root, hum, coin)
+	if not isCoinAlive(coin) then
+		markCoinTouched(coin)
+		return false
+	end
+
+	local startClock = os.clock()
+	noclipActive = true
+
+	local oldPlatformStand = hum.PlatformStand
+	hum.PlatformStand = true
+
+	local bv = Instance.new("BodyVelocity")
+	bv.Name = "SigmaFlyVelocity"
+	bv.MaxForce = Vector3.new(1e5, 1e5, 1e5)
+	bv.Velocity = Vector3.zero
+	bv.Parent = root
+
+	local bg = Instance.new("BodyGyro")
+	bg.Name = "SigmaFlyGyro"
+	bg.MaxTorque = Vector3.new(1e5, 1e5, 1e5)
+	bg.P = 3000
+	bg.Parent = root
+
+	local collected = false
+
+	while autoFarmEnabled and char.Parent and root.Parent and hum.Health > 0 do
+		if (os.clock() - startClock) > MAX_FLY_TIME then
+			break
+		end
+		if not isCoinAlive(coin) then
+			markCoinTouched(coin)
+			break
+		end
+
+		local coinPos = coin.Position
+		local horizDist = (Vector3.new(coinPos.X, 0, coinPos.Z) - Vector3.new(root.Position.X, 0, root.Position.Z)).Magnitude
+		-- Идём под картой, а рядом с монетой поднимаемся к ней для касания
+		local targetPos = horizDist > 5.5
+			and Vector3.new(coinPos.X, coinPos.Y - UNDER_MAP_OFFSET, coinPos.Z)
+			or coinPos
+
+		local delta = targetPos - root.Position
+		local dist = delta.Magnitude
+		if (root.Position - coinPos).Magnitude <= 3.6 then
+			collected = true
+			break
+		end
+
+		local dir = delta.Unit
+		bv.Velocity = dir * FLY_SPEED
+		bg.CFrame = CFrame.lookAt(root.Position, coinPos)
+		RunService.Heartbeat:Wait()
+	end
+
+	cleanupFlight(root, hum, oldPlatformStand)
+	return collected
+end
+
+-- Полёт к точке возврата под картой
+local function flyToPositionUnderMap(char, root, hum, targetPos)
 	if not isValidVec(targetPos) then return end
 
 	local startClock = os.clock()
@@ -428,33 +513,24 @@ local function flyToTarget(char, root, hum, targetPos)
 	bg.Name = "SigmaFlyGyro"
 	bg.MaxTorque = Vector3.new(1e5, 1e5, 1e5)
 	bg.P = 3000
-	bg.CFrame = CFrame.lookAt(root.Position, targetPos)
 	bg.Parent = root
+
+	local goal = Vector3.new(targetPos.X, targetPos.Y - UNDER_MAP_OFFSET, targetPos.Z)
 
 	while autoFarmEnabled and char.Parent and root.Parent and hum.Health > 0 do
 		if (os.clock() - startClock) > MAX_FLY_TIME then
 			break
 		end
-
-		local delta = targetPos - root.Position
-		local dist = delta.Magnitude
-		if dist <= 3.0 then
+		local delta = goal - root.Position
+		if delta.Magnitude <= 3.5 then
 			break
 		end
-
-		local dir = delta.Unit
-		local speed = dist < 10 and math.max(12, FLY_SPEED * (dist / 10)) or FLY_SPEED
-		bv.Velocity = dir * speed
-		bg.CFrame = CFrame.lookAt(root.Position, targetPos)
+		bv.Velocity = delta.Unit * FLY_SPEED
+		bg.CFrame = CFrame.lookAt(root.Position, goal)
 		RunService.Heartbeat:Wait()
 	end
 
-	bv:Destroy()
-	bg:Destroy()
-	root.AssemblyLinearVelocity = Vector3.zero
-	root.AssemblyAngularVelocity = Vector3.zero
-	hum.PlatformStand = oldPlatformStand
-	noclipActive = false
+	cleanupFlight(root, hum, oldPlatformStand)
 end
 
 -- Anti-AFK
@@ -476,7 +552,7 @@ task.spawn(function()
 	end
 end)
 
--- Основной цикл автофарма полётом
+-- Основной цикл автофарма
 task.spawn(function()
 	while true do
 		if autoFarmEnabled then
@@ -487,7 +563,7 @@ task.spawn(function()
 			if char and root and hum and hum.Health > 0 then
 				if isBagFull() then
 					if rt.waypoint then
-						flyToTarget(char, root, hum, rt.waypoint.Position)
+						flyToPositionUnderMap(char, root, hum, rt.waypoint.Position)
 					end
 					task.wait(0.9)
 				else
@@ -497,18 +573,20 @@ task.spawn(function()
 					end
 
 					local coin = getNearestCoin(root.Position)
-					if coin and coin.Parent then
-						flyToTarget(char, root, hum, coin.Position)
-						if firetouchinterest and coin.Parent then
-							pcall(function()
-								firetouchinterest(root, coin, 0)
-								firetouchinterest(root, coin, 1)
-							end)
+					if coin then
+						local collected = flyToCoinUnderMap(char, root, hum, coin)
+						if collected then
+							if firetouchinterest and coin.Parent then
+								pcall(function()
+									firetouchinterest(root, coin, 0)
+									firetouchinterest(root, coin, 1)
+								end)
+							end
+							markCoinTouched(coin)
+							task.wait(COIN_PAUSE)
 						end
-						markCoinTouched(coin)
-						task.wait(COIN_PAUSE)
 					else
-						task.wait(0.4)
+						task.wait(0.35)
 					end
 				end
 			else
@@ -522,23 +600,12 @@ task.spawn(function()
 	end
 end)
 
--- Кнопки меню (без SAFE HOLD)
+-- Кнопки меню
 toggle("AUTO FARM", 54, false, function(on)
 	autoFarmEnabled = on
 	if not on then
-		noclipActive = false
 		clearCoinFarm()
-		local root = getRoot()
-		if root then
-			local bv = root:FindFirstChild("SigmaFlyVelocity")
-			local bg = root:FindFirstChild("SigmaFlyGyro")
-			if bv then bv:Destroy() end
-			if bg then bg:Destroy() end
-		end
-		local hum = getHumanoid()
-		if hum then
-			hum.PlatformStand = false
-		end
+		cleanupFlight(getRoot(), getHumanoid(), false)
 	end
 end)
 
