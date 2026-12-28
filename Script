@@ -1,382 +1,622 @@
---[[
-    RED HUB (BETA) - Murder Mystery 2
-    Clean WindUI Version with Custom Toggle & Background
-]]
+-- [[ Rscripts Risk Notice ]]
+-- This script is not verified by rscripts.net. Deal with caution.
+--
+-- Stay safe:
+--   • Never log in on unofficial Roblox sites or lookalike domains.
+--   • Real Roblox links use roblox.com (check the .com ending).
+--   • Treat fake Roblox login / "claim reward" pages as phishing.
+-- [[ End Rscripts Risk Notice ]]
+-- made by god6767
 
-if _G.RedHubCleanup then
-	_G.__RedHubReloading = true
-	pcall(_G.RedHubCleanup)
-	_G.__RedHubReloading = nil
-end
-
--- Clear previous GUI instances safely
-pcall(function()
-	local CoreGui_ = game:GetService("CoreGui")
-	for _, child in ipairs(CoreGui_:GetChildren()) do
-		if child.Name == "RedHubESP" or child.Name:match("^RedHub.+Button$") or child.Name == "RedHubExecutorWarning" then
-			child:Destroy()
-		end
-	end
-end)
-
-pcall(function()
-	local hui = gethui and gethui() or game:GetService("CoreGui")
-	for _, child in ipairs(hui:GetChildren()) do
-		if child.Name == "WindUI" or child.Name:match("^WindUI/") or child.Name == "RedHubCard" then
-			child:Destroy()
-		end
-	end
-end)
-
--- Load WindUI Library
-local WindUI
-do
-	local response = nil
-	local function makeFolderSafe(path)
-		if makefolder and isfolder and not isfolder(path) then
-			pcall(makefolder, path)
-		end
-	end
-
-	if isfile and readfile and isfile("RedHubV1/windui.lua") then
-		local ok, result = pcall(readfile, "RedHubV1/windui.lua")
-		if ok and type(result) == "string" and #result > 100000 then
-			response = result
-		end
-	end
-
-	response = response or game:HttpGet("https://github.com/Footagesus/WindUI/releases/latest/download/main.lua")
-	local chunk = loadstring(response)
-
-	if writefile then
-		pcall(function()
-			makeFolderSafe("RedHubV1")
-			writefile("RedHubV1/windui.lua", response)
-		end)
-	end
-
-	WindUI = chunk()
-end
-
--- Custom Theme Setup
-WindUI:AddTheme({
-	Name = "RedHubTheme",
-	Background = WindUI:Gradient({
-		["0"] = { Color = Color3.fromHex("#150e0e"), Transparency = 0.12 },
-		["100"] = { Color = Color3.fromHex("#100a0a"), Transparency = 0.12 },
-	}, { Rotation = 90 }),
-	Accent = WindUI:Gradient({
-		["0"] = { Color = Color3.fromHex("#2b0d0d"), Transparency = 0 },
-		["100"] = { Color = Color3.fromHex("#6b1e1e"), Transparency = 0 },
-	}, { Rotation = 90 }),
-	Dialog = Color3.fromHex("#1a1010"),
-	Outline = Color3.fromHex("#c52222"),
-	Text = Color3.fromHex("#ffffff"),
-	Placeholder = Color3.fromHex("#ae8f8f"),
-	Button = Color3.fromHex("#7a1f1f"),
-	Icon = Color3.fromHex("#ef4444"),
-	Toggle = Color3.fromHex("#ef4444"),
-	Slider = Color3.fromHex("#ef4444"),
-	Checkbox = Color3.fromHex("#ef4444"),
-	Primary = Color3.fromHex("#ef4444"),
-	PanelBackground = Color3.fromHex("#ef4444"),
-	PanelBackgroundTransparency = 0.94,
-	LabelBackground = Color3.fromHex("#2e0505"),
-	LabelBackgroundTransparency = 0.8,
-	ElementBackground = Color3.fromHex("#211313"),
-	ElementBackgroundTransparency = 0.3,
-})
-
-WindUI:SetTheme("RedHubTheme")
-
--- Create Main Window with your Background Image ID[span_0](start_span)[span_0](end_span)
-local Window = WindUI:CreateWindow({
-	Title = "Red Hub (BETA)",
-	Icon = "rbxassetid://106900682892592",
-	Author = "Murder Mystery 2",
-	Folder = "RedHubV1",
-	Background = "rbxassetid://99941566514934", -- Your requested background ID[span_1](start_span)[span_1](end_span)
-	Size = UDim2.fromOffset(800, 500),
-	MinSize = Vector2.new(320, 240),
-	MaxSize = Vector2.new(850, 560),
-	HideSearchBar = false,
-	Transparent = true,
-	Theme = "RedHubTheme",
-	Resizable = true,
-	Acrylic = false,
-	ShadowTransparency = 0.3,
-	Radius = 18,
-	Topbar = { Height = 56, ButtonsType = "Default" },
-	User = { Enabled = false, Anonymous = false }
-})
-
--- Setup Floating Open Button
-Window:EditOpenButton({
-	Title = "Red Hub",
-	Icon = "rbxassetid://106900682892592",
-	CornerRadius = UDim.new(1, 0),
-	StrokeThickness = 2,
-	Color = ColorSequence.new(Color3.fromHex("#531414"), Color3.fromHex("#ef4444")),
-	OnlyMobile = false,
-	Enabled = true,
-	Draggable = true,
-})
-
-_G.RedHubWindow = Window
-
--- Services
 local Players = game:GetService("Players")
 local Workspace = game:GetService("Workspace")
-local Lighting = game:GetService("Lighting")
 local RunService = game:GetService("RunService")
-local LocalPlayer = Players.LocalPlayer
+local TweenService = game:GetService("TweenService")
+local UserInputService = game:GetService("UserInputService")
+local VirtualUser = game:GetService("VirtualUser")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
--- Tabs Definition
-local Tabs = {
-	Farm = Window:Tab({ Title = "Autofarm", Icon = "solar:dollar-minimalistic-bold" }),
-	ESP = Window:Tab({ Title = "ESP", Icon = "solar:eye-bold" }),
-	Combat = Window:Tab({ Title = "Combat", Icon = "lucide:shield" }),
-	Visuals = Window:Tab({ Title = "Visuals", Icon = "lucide:sparkles" })
-}
+local player = Players.LocalPlayer
+local character = player.Character or player.CharacterAdded:Wait()
+local rootPart = character:WaitForChild("HumanoidRootPart")
+local humanoid = character:WaitForChild("Humanoid")
 
--- 1. Autofarm Tab
-local isFarming = false
-local farmSpeed = 35
-local farmRadius = 200
+local remotes = ReplicatedStorage:WaitForChild("Remotes", 5)
+local gameplayRemotes = remotes and remotes:WaitForChild("Gameplay", 5)
+-- config
+local MAX_DIST = 1000 
+local TARGET_SPEED = 23 
+local RESET_DELAY = 5.0 
+local ROUND_START_DELAY = 1.5
+-- end of the config 
+local enabled = false
+local afkActive = false
+local isLoaded = false
+local bagIsFull = false
+local isWaitingForCoins = false 
+local activeCoins = {} 
+local blacklistedCoins = {} 
+local currentTarget = nil
+local noCoinsStartTime = nil 
+local hasCollectedThisLife = false 
 
-Tabs.Farm:Section({ Title = "Coin Autofarm" })
+local linearVelocity = nil
+local velocityAttachment = nil
+local noclipConnection = nil 
+local heartbeatConnection = nil
+local coinAddedConnection = nil
+local coinRemovedConnection = nil
+local coinsStartedConnection = nil
+local coinCollectedConnection = nil
+local targetFinderThread = nil
+local characterAddedConnection = nil
 
-Tabs.Farm:Toggle({
-	Title = "Safe Coin Autofarm",
-	Desc = "Automatically collects coins around the map using Tween.",
-	Value = false,
-	Callback = function(state)
-		isFarming = state
-		if state then
-			WindUI:Notify({ Title = "Autofarm", Content = "Autofarm enabled!", Duration = 2, Icon = "check" })
-			task.spawn(function()
-				local touchedCoins = {}
-				while isFarming do
-					task.wait(0.3)
-					pcall(function()
-						local map = nil
-						for _, v in workspace:GetDescendants() do
-							if v:IsA("Model") and v.Name == "Base" then map = v.Parent break end
-						end
-						if map and LocalPlayer.Character then
-							local coinContainer = map:FindFirstChild("CoinContainer")
-							local root = LocalPlayer.Character:FindFirstChild("HumanoidRootPart")
-							local humanoid = LocalPlayer.Character:FindFirstChildOfClass("Humanoid")
-							
-							if coinContainer and root and humanoid and humanoid.Health > 0 then
-								local closestCoin = nil
-								local shortestDist = farmRadius
-								
-								for _, desc in pairs(coinContainer:GetDescendants()) do
-									if desc:IsA("TouchTransmitter") and desc.Parent and not touchedCoins[desc.Parent] then
-										local coin = desc.Parent
-										local dist = (root.Position - coin.Position).Magnitude
-										if dist < shortestDist then
-											shortestDist = dist
-											closestCoin = coin
-										end
-									end
-								end
-								
-								if closestCoin then
-									local targetCFrame = closestCoin.CFrame + Vector3.new(0, 1, 0)
-									local dist = (root.Position - closestCoin.Position).Magnitude
-									local travelTime = math.clamp(dist / farmSpeed, 0.05, 1.2)
-									
-									local tweenInfo = TweenInfo.new(travelTime, Enum.EasingStyle.Linear)
-									local tween = game:GetService("TweenService"):Create(root, tweenInfo, {CFrame = targetCFrame})
-									tween:Play()
-									tween.Completed:Wait()
-									
-									touchedCoins[closestCoin] = true
-									task.wait(0.1)
-								end
-							end
-						end
-					end)
-				end
-			end)
-		else
-			WindUI:Notify({ Title = "Autofarm", Content = "Autofarm disabled.", Duration = 2, Icon = "power-off" })
-		end
-	end
-})
+local characterParts = {}
 
-Tabs.Farm:Slider({
-	Title = "Farm Speed",
-	Step = 5,
-	Value = { Min = 20, Max = 70, Default = 35 },
-	Callback = function(val)
-		farmSpeed = val
-	end
-})
-
-Tabs.Farm:Slider({
-	Title = "Search Radius",
-	Step = 50,
-	Value = { Min = 100, Max = 500, Default = 200 },
-	Callback = function(val)
-		farmRadius = val
-	end
-})
-
--- 2. ESP Tab
-Tabs.ESP:Section({ Title = "Visual ESP" })
-
-local espActive = false
-local function getPlayerRole(player)
-	if not player.Character then return "Innocent" end
-	for _, item in ipairs(player.Character:GetChildren()) do  
-		if item:IsA("Tool") then  
-			if item.Name == "Knife" then return "Murderer"  
-			elseif item.Name == "Gun" or item.Name == "Revolver" then return "Sheriff" end  
-		end  
-	end  
-	if player:FindFirstChild("Backpack") then  
-		for _, item in ipairs(player.Backpack:GetChildren()) do  
-			if item.Name == "Knife" then return "Murderer"  
-			elseif item.Name == "Gun" or item.Name == "Revolver" then return "Sheriff" end  
-		end  
-	end  
-	return "Innocent"
+local function updateCharacterParts()
+    characterParts = {}
+    if not character then return end
+    for _, part in ipairs(character:GetChildren()) do
+        if part:IsA("BasePart") then
+            table.insert(characterParts, part)
+        end
+    end
 end
 
-Tabs.ESP:Toggle({
-	Title = "Player Role ESP",
-	Desc = "Highlights Murderer (Red), Sheriff (Blue), Innocents (Green).",
-	Value = false,
-	Callback = function(state)
-		espActive = state
-		if state then
-			task.spawn(function()
-				while espActive do
-					pcall(function()
-						for _, player in ipairs(Players:GetPlayers()) do
-							if player ~= LocalPlayer and player.Character then
-								local char = player.Character
-								local hl = char:FindFirstChild("RedHubESP")
-								if not hl then
-									hl = Instance.new("Highlight", char)
-									hl.Name = "RedHubESP"
-									hl.DepthMode = Enum.HighlightDepthMode.AlwaysOnTop
-									hl.FillTransparency = 0.5
-								end
-								local role = getPlayerRole(player)
-								if role == "Murderer" then  
-									hl.FillColor = Color3.fromRGB(255, 30, 30)   
-									hl.OutlineColor = Color3.fromRGB(255, 0, 0)  
-								elseif role == "Sheriff" then  
-									hl.FillColor = Color3.fromRGB(30, 144, 255)  
-									hl.OutlineColor = Color3.fromRGB(0, 100, 255)  
-								else  
-									hl.FillColor = Color3.fromRGB(40, 255, 40)   
-									hl.OutlineColor = Color3.fromRGB(0, 200, 0)  
-								end
-							end
-						end
-					end)
-					task.wait(0.5)
-				end
-			end)
-		else
-			pcall(function()
-				for _, player in ipairs(Players:GetPlayers()) do
-					if player.Character and player.Character:FindFirstChild("RedHubESP") then
-						player.Character.RedHubESP:Destroy()
-					end
-				end
-			end)
-		end
-	end
-})
+local function restoreCollision()
+    for _, part in ipairs(characterParts) do
+        if part and part.Parent then
+            part.CanCollide = true
+        end
+    end
+end
 
-Tabs.ESP:Button({
-	Title = "Highlight Gun Drop",
-	Desc = "Marks the dropped gun location in yellow.",
-	Callback = function()
-		pcall(function()
-			for _, obj in ipairs(Workspace:GetChildren()) do
-				if (obj.Name == "GunDrop" or (obj:IsA("Tool") and (obj.Name == "Gun" or obj.Name == "Revolver"))) and not obj:FindFirstChild("GunESP_Highlight") then
-					local hl = Instance.new("Highlight", obj)
-					hl.Name = "GunESP_Highlight"
-					hl.FillColor = Color3.fromRGB(255, 215, 0)
-					hl.FillTransparency = 0.3
-				end
-			end
-			WindUI:Notify({ Title = "ESP", Content = "Gun highlighted!", Duration = 2, Icon = "eye" })
-		end)
-	end
-})
+local function cleanupConnections()
+    if heartbeatConnection then heartbeatConnection:Disconnect() heartbeatConnection = nil end
+    if noclipConnection then noclipConnection:Disconnect() noclipConnection = nil end
+    if coinAddedConnection then coinAddedConnection:Disconnect() coinAddedConnection = nil end
+    if coinRemovedConnection then coinRemovedConnection:Disconnect() coinRemovedConnection = nil end
+    if coinsStartedConnection then coinsStartedConnection:Disconnect() coinsStartedConnection = nil end
+    if coinCollectedConnection then coinCollectedConnection:Disconnect() coinCollectedConnection = nil end
+end
 
--- 3. Combat Tab
-Tabs.Combat:Section({ Title = "Quick Actions" })
+local function stopMovement()
+    if linearVelocity then
+        linearVelocity.VectorVelocity = Vector3.zero
+        linearVelocity.Enabled = false
+    end
+    if rootPart then
+        rootPart.AssemblyLinearVelocity = Vector3.zero
+        rootPart.AssemblyAngularVelocity = Vector3.zero
+    end
+end
 
-Tabs.Combat:Button({
-	Title = "Shoot Murderer",
-	Desc = "Activates your gun tool instantly.",
-	Callback = function()
-		pcall(function()
-			local gun = LocalPlayer.Character and LocalPlayer.Character:FindFirstChildOfClass("Tool")
-			if gun and (gun.Name == "Gun" or gun.Name == "Revolver") then 
-				gun:Activate() 
-				WindUI:Notify({ Title = "Combat", Content = "Gun activated!", Duration = 2, Icon = "check" })
-			end
-		end)
-	end
-})
+local function setupVelocity()
+    if not rootPart then return end
+    
+    velocityAttachment = rootPart:FindFirstChild("FarmAttachment")
+    if not velocityAttachment then
+        velocityAttachment = Instance.new("Attachment")
+        velocityAttachment.Name = "FarmAttachment"
+        velocityAttachment.Parent = rootPart
+    end
 
-Tabs.Combat:Button({
-	Title = "Throw Knife",
-	Desc = "Throws your knife tool instantly.",
-	Callback = function()
-		pcall(function()
-			local knife = LocalPlayer.Character and LocalPlayer.Character:FindFirstChildOfClass("Tool")
-			if knife and knife.Name == "Knife" then 
-				knife:Activate() 
-				WindUI:Notify({ Title = "Combat", Content = "Knife thrown!", Duration = 2, Icon = "check" })
-			end
-		end)
-	end
-})
+    linearVelocity = rootPart:FindFirstChild("FarmLinearVelocity")
+    if not linearVelocity then
+        linearVelocity = Instance.new("LinearVelocity")
+        linearVelocity.Name = "FarmLinearVelocity"
+        linearVelocity.Attachment0 = velocityAttachment
+        linearVelocity.VelocityConstraintMode = Enum.VelocityConstraintMode.Vector
+        linearVelocity.RelativeTo = Enum.ActuatorRelativeTo.World
+        linearVelocity.VectorVelocity = Vector3.zero
+        linearVelocity.Enabled = false
+        linearVelocity.ForceLimitMode = Enum.ForceLimitMode.PerAxis
+        linearVelocity.MaxAxesForce = Vector3.new(100000, 100000, 100000)
+        linearVelocity.Parent = rootPart
+    end
+end
 
--- 4. Visuals Tab
-Tabs.Visuals:Section({ Title = "World Visuals" })
+local function removeVelocity()
+    if linearVelocity then linearVelocity:Destroy() linearVelocity = nil end
+    if velocityAttachment then velocityAttachment:Destroy() velocityAttachment = nil end
+end
 
-Tabs.Visuals:Toggle({
-	Title = "Red Cyberpunk Shader",
-	Desc = "Changes lighting tone and removes shadows.",
-	Value = false,
-	Callback = function(state)
-		pcall(function()
-			if state then
-				Lighting.ClockTime = 0
-				Lighting.GlobalShadows = false
-				local cc = Lighting:FindFirstChild("RedHub_CC") or Instance.new("ColorCorrectionEffect", Lighting)
-				cc.Name = "RedHub_CC"
-				cc.TintColor = Color3.fromRGB(255, 180, 180)
-				cc.Contrast = 0.35
-			else
-				Lighting.ClockTime = 14
-				Lighting.GlobalShadows = true
-				for _, obj in ipairs(Lighting:GetChildren()) do
-					if obj:IsA("PostEffect") and obj.Name == "RedHub_CC" then 
-						obj:Destroy() 
-					end
-				end
-			end
-		end)
-	end
-})
+local function startNoclip()
+    if noclipConnection then noclipConnection:Disconnect() end
+    updateCharacterParts()
+    
+    noclipConnection = RunService.Stepped:Connect(function()
+        if character and enabled and humanoid and humanoid.Health > 0 and not bagIsFull and not isWaitingForCoins then
+            for i = 1, #characterParts do
+                local part = characterParts[i]
+                if part and part.Parent and part.CanCollide then
+                    part.CanCollide = false
+                end
+            end
+        end
+    end)
+    
+    if humanoid then
+        humanoid:SetStateEnabled(Enum.HumanoidStateType.Climbing, false)
+        humanoid:SetStateEnabled(Enum.HumanoidStateType.FallingDown, false)
+        humanoid:SetStateEnabled(Enum.HumanoidStateType.Ragdoll, false)
+        humanoid:SetStateEnabled(Enum.HumanoidStateType.Physics, false)
+    end
+end
 
--- Final notification
-WindUI:Notify({
-	Title = "Red Hub Loaded",
-	Content = "Successfully initialized with custom background!",
-	Duration = 4,
-	Icon = "check"
-})
+local function stopNoclip()
+    if noclipConnection then
+        noclipConnection:Disconnect()
+        noclipConnection = nil
+    end
+    restoreCollision()
+end
+
+local function antiAfkLoop()
+    while afkActive and enabled do
+        task.wait(30)
+        if not afkActive or not enabled then break end
+        VirtualUser:CaptureController()
+        VirtualUser:ClickButton2(Vector2.new())
+    end
+end
+
+local function isCoin(part)
+    if not part:IsA("BasePart") or blacklistedCoins[part] then return false end 
+    local name = part.Name:lower()
+    return name:find("coin") or name:find("cash") or name:find("money") or name:find("collect")
+end
+
+local function checkGuiBagFull()
+    local playerGui = player:FindFirstChild("PlayerGui")
+    if not playerGui then return false end
+    
+    for _, gui in ipairs(playerGui:GetChildren()) do
+        if gui:IsA("ScreenGui") and gui.Name ~= "AutoFarmUI" then
+            local container = gui:FindFirstChild("Container", true)
+            if container then
+                for _, frame in ipairs(container:GetChildren()) do
+                    if frame:IsA("Frame") and frame.Visible then
+                        local fullIcon = frame:FindFirstChild("FullBagIcon", true)
+                        local fullText = frame:FindFirstChild("Full", true)
+                        if (fullIcon and fullIcon.Visible) or (fullText and fullText.Visible) then
+                            return true
+                        end
+                    end
+                end
+            end
+        end
+    end
+    return false
+end
+
+local function trackCoin(part)
+    if isCoin(part) then
+        activeCoins[part] = true
+    end
+end
+
+local function untrackCoin(part)
+    activeCoins[part] = nil
+    if currentTarget == part then
+        currentTarget = nil
+    end
+end
+
+local function triggerBagFullReset()
+    if bagIsFull then return end
+    bagIsFull = true
+    stopMovement()
+    stopNoclip()
+    
+    task.wait(0.2)
+    if humanoid and humanoid.Health > 0 then
+        humanoid.Health = 0
+    end
+end
+
+local function initCoinListeners()
+    activeCoins = {}
+    
+    for _, v in ipairs(Workspace:GetDescendants()) do
+        if isCoin(v) then
+            activeCoins[v] = true
+        end
+    end
+    
+    coinAddedConnection = Workspace.DescendantAdded:Connect(trackCoin)
+    coinRemovedConnection = Workspace.DescendantRemoving:Connect(untrackCoin)
+
+    if gameplayRemotes then
+        local coinsStartedRemote = gameplayRemotes:WaitForChild("CoinsStarted", 5)
+        local coinCollectedRemote = gameplayRemotes:WaitForChild("CoinCollected", 5)
+
+        if coinsStartedRemote then
+            coinsStartedConnection = coinsStartedRemote.OnClientEvent:Connect(function()
+                isWaitingForCoins = true
+                stopMovement()
+                currentTarget = nil
+                activeCoins = {}
+                blacklistedCoins = {}
+                noCoinsStartTime = nil
+                bagIsFull = false
+                
+                task.wait(ROUND_START_DELAY)
+                
+                for _, v in ipairs(Workspace:GetDescendants()) do
+                    if isCoin(v) then
+                        activeCoins[v] = true
+                    end
+                end
+                
+                isWaitingForCoins = false
+            end)
+        end
+
+        if coinCollectedRemote then
+            coinCollectedConnection = coinCollectedRemote.OnClientEvent:Connect(function(coinType, currentAmount, maxAmount)
+                local current = tonumber(currentAmount)
+                local max = tonumber(maxAmount)
+                
+                if current and max and current >= max then
+                    triggerBagFullReset()
+                end
+            end)
+        end
+    end
+end
+
+local function startTargetFinder()
+    if targetFinderThread then task.cancel(targetFinderThread) end
+    
+    targetFinderThread = task.spawn(function()
+        while isLoaded do
+            task.wait(0.1)
+            
+            if enabled and not bagIsFull and checkGuiBagFull() then
+                triggerBagFullReset()
+            end
+
+            if enabled and not bagIsFull and not isWaitingForCoins and rootPart then
+                local rootPos = rootPart.Position
+                local nearest = nil
+                local nearestDist = MAX_DIST + 1
+                
+                for coin, _ in pairs(activeCoins) do
+                    if coin and coin.Parent and not blacklistedCoins[coin] then
+                        local dist = (coin.Position - rootPos).Magnitude
+                        if dist < nearestDist then
+                            nearestDist = dist
+                            nearest = coin
+                        end
+                    else
+                        activeCoins[coin] = nil
+                    end
+                end
+                
+                -- FIX: Skip coins that no longer have a visual (stolen by others)
+                if nearest and not nearest:FindFirstChild("CoinVisual") then
+                    activeCoins[nearest] = nil
+                    nearest = nil
+                end
+                
+                currentTarget = nearest
+            end
+        end
+    end)
+end
+
+local function startMovementEngine()
+    cleanupConnections()
+    setupVelocity()
+    initCoinListeners()
+    noCoinsStartTime = nil
+    
+    if enabled and not bagIsFull then startNoclip() end
+    
+    heartbeatConnection = RunService.Heartbeat:Connect(function()
+        if not enabled or bagIsFull or isWaitingForCoins or not rootPart or not rootPart.Parent or not humanoid or humanoid.Health <= 0 then 
+            stopMovement()
+            return 
+        end
+        
+        if currentTarget and currentTarget.Parent and not blacklistedCoins[currentTarget] then
+            noCoinsStartTime = nil
+            local targetPos = currentTarget.Position
+            local rootPos = rootPart.Position
+            local dist = (targetPos - rootPos).Magnitude
+            
+            if dist <= 1.2 then
+                rootPart.CFrame = CFrame.new(targetPos)
+                stopMovement()
+                
+                hasCollectedThisLife = true
+                blacklistedCoins[currentTarget] = true
+                activeCoins[currentTarget] = nil
+                currentTarget = nil
+            else
+                if linearVelocity then
+                    linearVelocity.Enabled = true
+                    linearVelocity.VectorVelocity = (targetPos - rootPos).Unit * TARGET_SPEED
+                end
+            end
+        else
+            stopMovement()
+            
+            if hasCollectedThisLife then
+                if not noCoinsStartTime then
+                    noCoinsStartTime = os.clock()
+                elseif os.clock() - noCoinsStartTime >= RESET_DELAY then
+                    noCoinsStartTime = nil 
+                    cleanupConnections()
+                    humanoid.Health = 0 
+                end
+            else
+                noCoinsStartTime = nil
+            end
+        end
+    end)
+end
+
+local function unloadScript()
+    isLoaded = false
+    enabled = false
+    afkActive = false
+    bagIsFull = false
+    isWaitingForCoins = false
+    
+    cleanupConnections()
+    stopNoclip()
+    removeVelocity()
+    
+    if targetFinderThread then
+        task.cancel(targetFinderThread)
+        targetFinderThread = nil
+    end
+    if characterAddedConnection then
+        characterAddedConnection:Disconnect()
+        characterAddedConnection = nil
+    end
+    
+    activeCoins = {}
+    blacklistedCoins = {}
+    currentTarget = nil
+end
+
+local function loadScript()
+    if isLoaded then unloadScript() end
+    isLoaded = true
+    bagIsFull = false
+    isWaitingForCoins = false
+    
+    character = player.Character or player.CharacterAdded:Wait()
+    rootPart = character:WaitForChild("HumanoidRootPart")
+    humanoid = character:WaitForChild("Humanoid")
+    
+    blacklistedCoins = {}
+    noCoinsStartTime = nil
+    hasCollectedThisLife = false
+    
+    startTargetFinder()
+    startMovementEngine()
+    
+    if characterAddedConnection then characterAddedConnection:Disconnect() end
+    characterAddedConnection = player.CharacterAdded:Connect(function(newChar)
+        cleanupConnections()
+        removeVelocity()
+        
+        character = newChar
+        rootPart = character:WaitForChild("HumanoidRootPart")
+        humanoid = character:WaitForChild("Humanoid")
+        
+        blacklistedCoins = {} 
+        noCoinsStartTime = nil
+        hasCollectedThisLife = false 
+        bagIsFull = false
+        isWaitingForCoins = false
+        
+        task.wait(1.5)
+        if isLoaded and enabled then
+            startMovementEngine()
+        end
+    end)
+end
+
+local ScreenGui = Instance.new("ScreenGui")
+ScreenGui.Name = "AutoFarmUI"
+ScreenGui.ResetOnSpawn = false
+ScreenGui.Parent = player:WaitForChild("PlayerGui")
+ScreenGui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
+
+local Main = Instance.new("Frame")
+Main.Size = UDim2.new(0, 260, 0, 170)
+Main.Position = UDim2.new(0.5, -130, 0.5, -85)
+Main.BackgroundColor3 = Color3.fromRGB(20, 20, 30)
+Main.BackgroundTransparency = 0.05
+Main.BorderSizePixel = 0
+Main.Parent = ScreenGui
+
+local MainCorner = Instance.new("UICorner")
+MainCorner.CornerRadius = UDim.new(0, 12)
+MainCorner.Parent = Main
+
+local MainStroke = Instance.new("UIStroke")
+MainStroke.Color = Color3.fromRGB(80, 140, 255)
+MainStroke.Thickness = 2
+MainStroke.Parent = Main
+
+local Header = Instance.new("Frame")
+Header.Size = UDim2.new(1, 0, 0, 38)
+Header.BackgroundTransparency = 1
+Header.Parent = Main
+
+local CoinIcon = Instance.new("TextLabel")
+CoinIcon.Size = UDim2.new(0, 20, 0, 20)
+CoinIcon.Position = UDim2.new(0, 12, 0.5, -10)
+CoinIcon.BackgroundTransparency = 1
+CoinIcon.Text = "$"
+CoinIcon.TextColor3 = Color3.fromRGB(255, 200, 50)
+CoinIcon.Font = Enum.Font.GothamBold
+CoinIcon.TextSize = 18
+CoinIcon.Parent = Header
+
+local Title = Instance.new("TextLabel")
+Title.Size = UDim2.new(0, 100, 0, 20)
+Title.Position = UDim2.new(0, 36, 0.5, -10)
+Title.BackgroundTransparency = 1
+Title.Text = "Coin Farm"
+Title.TextColor3 = Color3.fromRGB(230, 230, 245)
+Title.Font = Enum.Font.GothamBold
+Title.TextSize = 15
+Title.TextXAlignment = Enum.TextXAlignment.Left
+Title.Parent = Header
+
+local CloseBtn = Instance.new("TextButton")
+CloseBtn.Size = UDim2.new(0, 26, 0, 26)
+CloseBtn.Position = UDim2.new(1, -32, 0.5, -13)
+CloseBtn.BackgroundColor3 = Color3.fromRGB(200, 50, 60)
+CloseBtn.BackgroundTransparency = 0.2
+CloseBtn.Text = "X"
+CloseBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
+CloseBtn.Font = Enum.Font.GothamBold
+CloseBtn.TextSize = 13
+CloseBtn.Parent = Header
+
+local CloseCorner = Instance.new("UICorner")
+CloseCorner.CornerRadius = UDim.new(1, 13)
+CloseCorner.Parent = CloseBtn
+
+CloseBtn.MouseButton1Click:Connect(function()
+    unloadScript()
+    ScreenGui:Destroy()
+end)
+
+local Row1 = Instance.new("Frame")
+Row1.Size = UDim2.new(1, -16, 0, 40)
+Row1.Position = UDim2.new(0, 8, 0, 46)
+Row1.BackgroundColor3 = Color3.fromRGB(25, 25, 38)
+Row1.BackgroundTransparency = 0.1
+Row1.BorderSizePixel = 0
+Row1.Parent = Main
+
+local Row1Corner = Instance.new("UICorner")
+Row1Corner.CornerRadius = UDim.new(0, 8)
+Row1Corner.Parent = Row1
+
+local Row1Stroke = Instance.new("UIStroke")
+Row1Stroke.Color = Color3.fromRGB(80, 140, 255)
+Row1Stroke.Thickness = 2
+Row1Stroke.Parent = Row1
+
+local Row1Label = Instance.new("TextLabel")
+Row1Label.Size = UDim2.new(0.5, 0, 1, 0)
+Row1Label.Position = UDim2.new(0, 12, 0, 0)
+Row1Label.BackgroundTransparency = 1
+Row1Label.Text = "Auto Farm"
+Row1Label.TextColor3 = Color3.fromRGB(220, 220, 240)
+Row1Label.Font = Enum.Font.GothamMedium
+Row1Label.TextSize = 14
+Row1Label.TextXAlignment = Enum.TextXAlignment.Left
+Row1Label.Parent = Row1
+
+local Row2 = Instance.new("Frame")
+Row2.Size = UDim2.new(1, -16, 0, 40)
+Row2.Position = UDim2.new(0, 8, 0, 94)
+Row2.BackgroundColor3 = Color3.fromRGB(25, 25, 38)
+Row2.BackgroundTransparency = 0.1
+Row2.BorderSizePixel = 0
+Row2.Parent = Main
+
+local Row2Corner = Instance.new("UICorner")
+Row2Corner.CornerRadius = UDim.new(0, 8)
+Row2Corner.Parent = Row2
+
+local Row2Stroke = Instance.new("UIStroke")
+Row2Stroke.Color = Color3.fromRGB(80, 140, 255)
+Row2Stroke.Thickness = 2
+Row2Stroke.Parent = Row2
+
+local Row2Label = Instance.new("TextLabel")
+Row2Label.Size = UDim2.new(0.5, 0, 1, 0)
+Row2Label.Position = UDim2.new(0, 12, 0, 0)
+Row2Label.BackgroundTransparency = 1
+Row2Label.Text = "Anti-AFK"
+Row2Label.TextColor3 = Color3.fromRGB(220, 220, 240)
+Row2Label.Font = Enum.Font.GothamMedium
+Row2Label.TextSize = 14
+Row2Label.TextXAlignment = Enum.TextXAlignment.Left
+Row2Label.Parent = Row2
+
+local function createToggle(parent, initialVal, callback)
+    local toggle = Instance.new("TextButton")
+    toggle.Size = UDim2.new(0, 44, 0, 24)
+    toggle.Position = UDim2.new(1, -52, 0.5, -12)
+    toggle.BackgroundColor3 = initialVal and Color3.fromRGB(100, 130, 255) or Color3.fromRGB(45, 45, 65)
+    toggle.Text = ""
+    toggle.BorderSizePixel = 0
+    toggle.Parent = parent
+
+    local toggleCorner = Instance.new("UICorner")
+    toggleCorner.CornerRadius = UDim.new(1, 12)
+    toggleCorner.Parent = toggle
+
+    local knob = Instance.new("Frame")
+    knob.Size = UDim2.new(0, 18, 0, 18)
+    knob.Position = initialVal and UDim2.new(1, -20, 0.5, -9) or UDim2.new(0, 3, 0.5, -9)
+    knob.BackgroundColor3 = Color3.fromRGB(255, 255, 255)
+    knob.BorderSizePixel = 0
+    knob.Parent = toggle
+
+    local knobCorner = Instance.new("UICorner")
+    knobCorner.CornerRadius = UDim.new(1, 9)
+    knobCorner.Parent = knob
+
+    local state = initialVal
+    toggle.MouseButton1Click:Connect(function()
+        state = not state
+        local goalPos = state and UDim2.new(1, -20, 0.5, -9) or UDim2.new(0, 3, 0.5, -9)
+        local goalBg = state and Color3.fromRGB(100, 130, 255) or Color3.fromRGB(45, 45, 65)
+        TweenService:Create(toggle, TweenInfo.new(0.15, Enum.EasingStyle.Quad), {BackgroundColor3 = goalBg}):Play()
+        TweenService:Create(knob, TweenInfo.new(0.15, Enum.EasingStyle.Quad), {Position = goalPos}):Play()
+        callback(state)
+    end)
+    return toggle
+end
+
+createToggle(Row1, false, function(state)
+    enabled = state
+    if state then
+        if not isLoaded then loadScript() end
+        startMovementEngine()
+        if afkActive then task.spawn(antiAfkLoop) end
+    else
+        stopMovement()
+        stopNoclip()
+        noCoinsStartTime = nil
+    end
+end)
+
+createToggle(Row2, false, function(state)
+    afkActive = state
+    if state and enabled then task.spawn(antiAfkLoop) end
+end)
+
+local dragging, dragStart, startPos = false, nil, nil
+Header.InputBegan:Connect(function(input)
+    if input.UserInputType == Enum.UserInputType.MouseButton1 then
+        dragging = true
+        dragStart = input.Position
+        startPos = Main.Position
+    end
+end)
+Header.InputEnded:Connect(function(input)
+    if input.UserInputType == Enum.UserInputType.MouseButton1 then dragging = false end
+end)
+UserInputService.InputChanged:Connect(function(input)
+    if dragging and input.UserInputType == Enum.UserInputType.MouseMovement then
+        local delta = input.Position - dragStart
+        Main.Position = UDim2.new(startPos.X.Scale, startPos.X.Offset + delta.X, startPos.Y.Scale, startPos.Y.Offset + delta.Y)
+    end
+end)
+
+loadScript()
