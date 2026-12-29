@@ -27,7 +27,7 @@ local gameplayRemotes = remotes and remotes:WaitForChild("Gameplay", 5)
 -- config
 local MAX_DIST = 1000
 local TARGET_SPEED = 24
-local UNDER_MAP_OFFSET = 3.5
+local COLLECT_DIST = 2.5
 local RESET_DELAY = 5.0
 local ROUND_START_DELAY = 1.5
 -- end of the config
@@ -300,7 +300,6 @@ local function startTargetFinder()
 					end
 				end
 
-				-- FIX: Skip coins that no longer have a visual (stolen by others)
 				if nearest and not nearest:FindFirstChild("CoinVisual") then
 					activeCoins[nearest] = nil
 					nearest = nil
@@ -329,14 +328,11 @@ local function startMovementEngine()
 		if currentTarget and currentTarget.Parent and not blacklistedCoins[currentTarget] then
 			noCoinsStartTime = nil
 			local coinPos = currentTarget.Position
-			local targetPos = coinPos - Vector3.new(0, UNDER_MAP_OFFSET, 0)
 			local rootPos = rootPart.Position
-			local delta = targetPos - rootPos
+			local delta = coinPos - rootPos
 			local dist = delta.Magnitude
 
-			humanoid.PlatformStand = true
-
-			if dist <= 1.8 then
+			if dist <= COLLECT_DIST then
 				rootPart.CFrame = CFrame.new(coinPos)
 				stopMovement()
 
@@ -345,17 +341,9 @@ local function startMovementEngine()
 				activeCoins[currentTarget] = nil
 				currentTarget = nil
 			else
-				local dir = delta.Unit
-				-- Поворачиваем корпус горизонтально, как во сне / полёте
-				local lookTarget = rootPos + Vector3.new(dir.X, 0, dir.Z)
-				if (lookTarget - rootPos).Magnitude > 0.01 then
-					local flatLook = CFrame.lookAt(rootPos, lookTarget)
-					rootPart.CFrame = CFrame.new(rootPos) * flatLook.Rotation * CFrame.Angles(math.rad(-90), 0, 0)
-				end
-
 				if linearVelocity then
 					linearVelocity.Enabled = true
-					linearVelocity.VectorVelocity = dir * TARGET_SPEED
+					linearVelocity.VectorVelocity = delta.Unit * TARGET_SPEED
 				end
 			end
 		else
@@ -447,12 +435,16 @@ ScreenGui.ResetOnSpawn = false
 ScreenGui.Parent = player:WaitForChild("PlayerGui")
 ScreenGui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
 
+local FULL_SIZE = UDim2.new(0, 260, 0, 170)
+local MINI_SIZE = UDim2.new(0, 260, 0, 38)
+
 local Main = Instance.new("Frame")
-Main.Size = UDim2.new(0, 260, 0, 170)
+Main.Size = FULL_SIZE
 Main.Position = UDim2.new(0.5, -130, 0.5, -85)
 Main.BackgroundColor3 = Color3.fromRGB(20, 20, 30)
 Main.BackgroundTransparency = 0.05
 Main.BorderSizePixel = 0
+Main.ClipsDescendants = true
 Main.Parent = ScreenGui
 
 local MainCorner = Instance.new("UICorner")
@@ -495,42 +487,16 @@ CloseBtn.Size = UDim2.new(0, 26, 0, 26)
 CloseBtn.Position = UDim2.new(1, -32, 0.5, -13)
 CloseBtn.BackgroundColor3 = Color3.fromRGB(200, 50, 60)
 CloseBtn.BackgroundTransparency = 0.2
-CloseBtn.Text = "−"
+CloseBtn.Text = "-"
 CloseBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
 CloseBtn.Font = Enum.Font.GothamBold
-CloseBtn.TextSize = 13
+CloseBtn.TextSize = 16
+CloseBtn.ZIndex = 5
 CloseBtn.Parent = Header
 
 local CloseCorner = Instance.new("UICorner")
 CloseCorner.CornerRadius = UDim.new(1, 13)
 CloseCorner.Parent = CloseBtn
-
-local minimized = false
-local oldSize = Main.Size
-
-CloseBtn.MouseButton1Click:Connect(function()
-	minimized = not minimized
-
-	if minimized then
-		Row1.Visible = false
-		Row2.Visible = false
-
-		TweenService:Create(Main, TweenInfo.new(0.2), {
-			Size = UDim2.new(0, 260, 0, 42)
-		}):Play()
-
-		CloseBtn.Text = "+"
-	else
-		Row1.Visible = true
-		Row2.Visible = true
-
-		TweenService:Create(Main, TweenInfo.new(0.2), {
-			Size = oldSize
-		}):Play()
-
-		CloseBtn.Text = "−"
-	end
-end)
 
 local Row1 = Instance.new("Frame")
 Row1.Size = UDim2.new(1, -16, 0, 40)
@@ -587,6 +553,26 @@ Row2Label.Font = Enum.Font.GothamMedium
 Row2Label.TextSize = 14
 Row2Label.TextXAlignment = Enum.TextXAlignment.Left
 Row2Label.Parent = Row2
+
+local minimized = false
+CloseBtn.MouseButton1Click:Connect(function()
+	minimized = not minimized
+	if minimized then
+		Row1.Visible = false
+		Row2.Visible = false
+		CloseBtn.Text = "+"
+		TweenService:Create(Main, TweenInfo.new(0.18), {Size = MINI_SIZE}):Play()
+	else
+		CloseBtn.Text = "-"
+		TweenService:Create(Main, TweenInfo.new(0.18), {Size = FULL_SIZE}):Play()
+		task.delay(0.08, function()
+			if not minimized then
+				Row1.Visible = true
+				Row2.Visible = true
+			end
+		end)
+	end
+end)
 
 local function createToggle(parent, initialVal, callback)
 	local toggle = Instance.new("TextButton")
