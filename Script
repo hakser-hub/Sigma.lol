@@ -1,11 +1,5 @@
 -- [[ Rscripts Risk Notice ]]
 -- This script is not verified by rscripts.net. Deal with caution.
-
--- Stay safe:
---   • Never log in on unofficial Roblox sites or lookalike domains.
---   • Real Roblox links use roblox.com (check the .com ending).
---   • Treat fake Roblox login / "claim reward" pages as phishing.
--- [[ End Rscripts Risk Notice ]]
 -- made by god6767
 
 local Players = game:GetService("Players")
@@ -27,7 +21,7 @@ local gameplayRemotes = remotes and remotes:WaitForChild("Gameplay", 5)
 -- config
 local MAX_DIST = 1000
 local TARGET_SPEED = 24
-local COLLECT_DIST = 2.5
+local COLLECT_DIST = 3.0
 local RESET_DELAY = 5.0
 local ROUND_START_DELAY = 1.5
 -- end of the config
@@ -54,22 +48,11 @@ local coinCollectedConnection = nil
 local targetFinderThread = nil
 local characterAddedConnection = nil
 
-local characterParts = {}
-
-local function updateCharacterParts()
-	characterParts = {}
+local function setCharacterNoclip(state)
 	if not character then return end
-	for _, part in ipairs(character:GetChildren()) do
-		if part:IsA("BasePart") then
-			table.insert(characterParts, part)
-		end
-	end
-end
-
-local function restoreCollision()
-	for _, part in ipairs(characterParts) do
-		if part and part.Parent then
-			part.CanCollide = true
+	for _, obj in ipairs(character:GetDescendants()) do
+		if obj:IsA("BasePart") then
+			obj.CanCollide = not state
 		end
 	end
 end
@@ -129,16 +112,11 @@ end
 
 local function startNoclip()
 	if noclipConnection then noclipConnection:Disconnect() end
-	updateCharacterParts()
+	setCharacterNoclip(true)
 
 	noclipConnection = RunService.Stepped:Connect(function()
 		if character and enabled and humanoid and humanoid.Health > 0 and not bagIsFull and not isWaitingForCoins then
-			for i = 1, #characterParts do
-				local part = characterParts[i]
-				if part and part.Parent and part.CanCollide then
-					part.CanCollide = false
-				end
-			end
+			setCharacterNoclip(true)
 		end
 	end)
 
@@ -155,7 +133,7 @@ local function stopNoclip()
 		noclipConnection:Disconnect()
 		noclipConnection = nil
 	end
-	restoreCollision()
+	setCharacterNoclip(false)
 end
 
 local function antiAfkLoop()
@@ -333,8 +311,13 @@ local function startMovementEngine()
 			local dist = delta.Magnitude
 
 			if dist <= COLLECT_DIST then
-				rootPart.CFrame = CFrame.new(coinPos)
-				stopMovement()
+				-- Подтягиваем без вертикального подброса
+				rootPart.AssemblyLinearVelocity = Vector3.zero
+				rootPart.CFrame = CFrame.new(coinPos.X, rootPos.Y, coinPos.Z)
+				if linearVelocity then
+					linearVelocity.Enabled = false
+					linearVelocity.VectorVelocity = Vector3.zero
+				end
 
 				hasCollectedThisLife = true
 				blacklistedCoins[currentTarget] = true
@@ -342,8 +325,11 @@ local function startMovementEngine()
 				currentTarget = nil
 			else
 				if linearVelocity then
+					local dir = delta.Unit
+					-- Ограничиваем вертикальную составляющую скорости, чтобы не улетать вверх
+					local vel = Vector3.new(dir.X * TARGET_SPEED, math.clamp(dir.Y * TARGET_SPEED, -12, 6), dir.Z * TARGET_SPEED)
 					linearVelocity.Enabled = true
-					linearVelocity.VectorVelocity = delta.Unit * TARGET_SPEED
+					linearVelocity.VectorVelocity = vel
 				end
 			end
 		else
@@ -429,11 +415,16 @@ local function loadScript()
 	end)
 end
 
+-- UI
+local playerGui = player:WaitForChild("PlayerGui")
+local oldGui = playerGui:FindFirstChild("AutoFarmUI")
+if oldGui then oldGui:Destroy() end
+
 local ScreenGui = Instance.new("ScreenGui")
 ScreenGui.Name = "AutoFarmUI"
 ScreenGui.ResetOnSpawn = false
-ScreenGui.Parent = player:WaitForChild("PlayerGui")
 ScreenGui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
+ScreenGui.Parent = playerGui
 
 local FULL_SIZE = UDim2.new(0, 260, 0, 170)
 local MINI_SIZE = UDim2.new(0, 260, 0, 38)
@@ -445,6 +436,7 @@ Main.BackgroundColor3 = Color3.fromRGB(20, 20, 30)
 Main.BackgroundTransparency = 0.05
 Main.BorderSizePixel = 0
 Main.ClipsDescendants = true
+Main.Active = true
 Main.Parent = ScreenGui
 
 local MainCorner = Instance.new("UICorner")
@@ -459,6 +451,7 @@ MainStroke.Parent = Main
 local Header = Instance.new("Frame")
 Header.Size = UDim2.new(1, 0, 0, 38)
 Header.BackgroundTransparency = 1
+Header.Active = false
 Header.Parent = Main
 
 local CoinIcon = Instance.new("TextLabel")
@@ -472,7 +465,7 @@ CoinIcon.TextSize = 18
 CoinIcon.Parent = Header
 
 local Title = Instance.new("TextLabel")
-Title.Size = UDim2.new(0, 100, 0, 20)
+Title.Size = UDim2.new(0, 120, 0, 20)
 Title.Position = UDim2.new(0, 36, 0.5, -10)
 Title.BackgroundTransparency = 1
 Title.Text = "Coin Farm"
@@ -482,21 +475,22 @@ Title.TextSize = 15
 Title.TextXAlignment = Enum.TextXAlignment.Left
 Title.Parent = Header
 
-local CloseBtn = Instance.new("TextButton")
-CloseBtn.Size = UDim2.new(0, 26, 0, 26)
-CloseBtn.Position = UDim2.new(1, -32, 0.5, -13)
-CloseBtn.BackgroundColor3 = Color3.fromRGB(200, 50, 60)
-CloseBtn.BackgroundTransparency = 0.2
-CloseBtn.Text = "-"
-CloseBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
-CloseBtn.Font = Enum.Font.GothamBold
-CloseBtn.TextSize = 16
-CloseBtn.ZIndex = 5
-CloseBtn.Parent = Header
+local ToggleMinBtn = Instance.new("TextButton")
+ToggleMinBtn.Size = UDim2.new(0, 30, 0, 26)
+ToggleMinBtn.Position = UDim2.new(1, -36, 0.5, -13)
+ToggleMinBtn.BackgroundColor3 = Color3.fromRGB(200, 50, 60)
+ToggleMinBtn.BackgroundTransparency = 0.15
+ToggleMinBtn.Text = "-"
+ToggleMinBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
+ToggleMinBtn.Font = Enum.Font.GothamBold
+ToggleMinBtn.TextSize = 18
+ToggleMinBtn.ZIndex = 20
+ToggleMinBtn.Active = true
+ToggleMinBtn.Parent = Main
 
-local CloseCorner = Instance.new("UICorner")
-CloseCorner.CornerRadius = UDim.new(1, 13)
-CloseCorner.Parent = CloseBtn
+local ToggleMinCorner = Instance.new("UICorner")
+ToggleMinCorner.CornerRadius = UDim.new(1, 13)
+ToggleMinCorner.Parent = ToggleMinBtn
 
 local Row1 = Instance.new("Frame")
 Row1.Size = UDim2.new(1, -16, 0, 40)
@@ -555,23 +549,23 @@ Row2Label.TextXAlignment = Enum.TextXAlignment.Left
 Row2Label.Parent = Row2
 
 local minimized = false
-CloseBtn.MouseButton1Click:Connect(function()
-	minimized = not minimized
+local function setMinimized(state)
+	minimized = state
 	if minimized then
 		Row1.Visible = false
 		Row2.Visible = false
-		CloseBtn.Text = "+"
-		TweenService:Create(Main, TweenInfo.new(0.18), {Size = MINI_SIZE}):Play()
+		Main.Size = MINI_SIZE
+		ToggleMinBtn.Text = "+"
 	else
-		CloseBtn.Text = "-"
-		TweenService:Create(Main, TweenInfo.new(0.18), {Size = FULL_SIZE}):Play()
-		task.delay(0.08, function()
-			if not minimized then
-				Row1.Visible = true
-				Row2.Visible = true
-			end
-		end)
+		Main.Size = FULL_SIZE
+		Row1.Visible = true
+		Row2.Visible = true
+		ToggleMinBtn.Text = "-"
 	end
+end
+
+ToggleMinBtn.Activated:Connect(function()
+	setMinimized(not minimized)
 end)
 
 local function createToggle(parent, initialVal, callback)
@@ -599,7 +593,7 @@ local function createToggle(parent, initialVal, callback)
 	knobCorner.Parent = knob
 
 	local state = initialVal
-	toggle.MouseButton1Click:Connect(function()
+	toggle.Activated:Connect(function()
 		state = not state
 		local goalPos = state and UDim2.new(1, -20, 0.5, -9) or UDim2.new(0, 3, 0.5, -9)
 		local goalBg = state and Color3.fromRGB(100, 130, 255) or Color3.fromRGB(45, 45, 65)
@@ -636,7 +630,6 @@ local dragInput
 Header.InputBegan:Connect(function(input)
 	if input.UserInputType == Enum.UserInputType.MouseButton1
 		or input.UserInputType == Enum.UserInputType.Touch then
-
 		dragging = true
 		dragStart = input.Position
 		startPos = Main.Position
@@ -656,9 +649,7 @@ UserInputService.InputChanged:Connect(function(input)
 		input.UserInputType == Enum.UserInputType.MouseMovement
 		or input == dragInput
 		) then
-
 		local delta = input.Position - dragStart
-
 		Main.Position = UDim2.new(
 			startPos.X.Scale,
 			startPos.X.Offset + delta.X,
