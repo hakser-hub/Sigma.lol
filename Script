@@ -21,7 +21,8 @@ local gameplayRemotes = remotes and remotes:WaitForChild("Gameplay", 5)
 -- config
 local MAX_DIST = 1000
 local TARGET_SPEED = 24
-local COLLECT_DIST = 3.0
+local MAX_VERTICAL_SPEED = 10
+local COLLECT_DIST = 3.2
 local RESET_DELAY = 5.0
 local ROUND_START_DELAY = 1.5
 -- end of the config
@@ -77,6 +78,7 @@ local function stopMovement()
 	end
 	if humanoid and humanoid.Parent then
 		humanoid.PlatformStand = false
+		humanoid.AutoRotate = true
 	end
 end
 
@@ -100,7 +102,8 @@ local function setupVelocity()
 		linearVelocity.VectorVelocity = Vector3.zero
 		linearVelocity.Enabled = false
 		linearVelocity.ForceLimitMode = Enum.ForceLimitMode.PerAxis
-		linearVelocity.MaxAxesForce = Vector3.new(100000, 100000, 100000)
+		-- Умеренная сила по Y, чтобы не запускать персонажа в космос
+		linearVelocity.MaxAxesForce = Vector3.new(60000, 12000, 60000)
 		linearVelocity.Parent = rootPart
 	end
 end
@@ -125,6 +128,7 @@ local function startNoclip()
 		humanoid:SetStateEnabled(Enum.HumanoidStateType.FallingDown, false)
 		humanoid:SetStateEnabled(Enum.HumanoidStateType.Ragdoll, false)
 		humanoid:SetStateEnabled(Enum.HumanoidStateType.Physics, false)
+		humanoid:SetStateEnabled(Enum.HumanoidStateType.Jumping, false)
 	end
 end
 
@@ -134,6 +138,9 @@ local function stopNoclip()
 		noclipConnection = nil
 	end
 	setCharacterNoclip(false)
+	if humanoid and humanoid.Parent then
+		humanoid:SetStateEnabled(Enum.HumanoidStateType.Jumping, true)
+	end
 end
 
 local function antiAfkLoop()
@@ -310,27 +317,40 @@ local function startMovementEngine()
 			local delta = coinPos - rootPos
 			local dist = delta.Magnitude
 
-			if dist <= COLLECT_DIST then
-				-- Подтягиваем без вертикального подброса
-				rootPart.AssemblyLinearVelocity = Vector3.zero
-				rootPart.CFrame = CFrame.new(coinPos.X, rootPos.Y, coinPos.Z)
-				if linearVelocity then
-					linearVelocity.Enabled = false
-					linearVelocity.VectorVelocity = Vector3.zero
-				end
+			-- Гасим лишний вертикальный импульс от физики
+			if rootPart.AssemblyLinearVelocity.Y > MAX_VERTICAL_SPEED then
+				rootPart.AssemblyLinearVelocity = Vector3.new(
+					rootPart.AssemblyLinearVelocity.X,
+					MAX_VERTICAL_SPEED,
+					rootPart.AssemblyLinearVelocity.Z
+				)
+			end
 
+			if dist <= COLLECT_DIST then
 				hasCollectedThisLife = true
 				blacklistedCoins[currentTarget] = true
 				activeCoins[currentTarget] = nil
 				currentTarget = nil
-			else
+
 				if linearVelocity then
-					local dir = delta.Unit
-					-- Ограничиваем вертикальную составляющую скорости, чтобы не улетать вверх
-					local vel = Vector3.new(dir.X * TARGET_SPEED, math.clamp(dir.Y * TARGET_SPEED, -12, 6), dir.Z * TARGET_SPEED)
-					linearVelocity.Enabled = true
-					linearVelocity.VectorVelocity = vel
+					linearVelocity.VectorVelocity = Vector3.zero
 				end
+			else
+				local flatDelta = Vector3.new(delta.X, 0, delta.Z)
+				local flatDir = flatDelta.Magnitude > 0.01 and flatDelta.Unit or Vector3.zero
+
+				local vy = math.clamp(delta.Y * 2.5, -MAX_VERTICAL_SPEED, MAX_VERTICAL_SPEED)
+				if linearVelocity then
+					linearVelocity.Enabled = true
+					linearVelocity.VectorVelocity = Vector3.new(
+						flatDir.X * TARGET_SPEED,
+						vy,
+						flatDir.Z * TARGET_SPEED
+					)
+				end
+
+				-- Дополнительно задаём направление ходьбы для игр с серверной проверкой MoveDirection
+				humanoid:MoveTo(coinPos)
 			end
 		else
 			stopMovement()
